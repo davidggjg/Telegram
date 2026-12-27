@@ -866,7 +866,7 @@ object NaConfig {
         addConfig(
             "CustomTitleUserName",
             ConfigItem.configTypeBool,
-            true
+            false
         )
     val enhancedVideoBitrate =
         addConfig(

@@ -9,7 +9,7 @@
     <string name="VortexSettings">VortexGram</string>
     <string name="VortexHeaderChats">Chats and messages</string>
     <string name="VortexFolderLeft">Left</string>
-    <string name="VortexKeepLeftChats">Keep left and removed chats</string>
+    <string name="VortexKeepLeftChats">Keep left chats</string>
     <string name="VortexKeepLeftChatsInfo">They move to their own folder, and what is on the device stays readable.</string>
     <string name="VortexSaveDeleted">Keep messages others delete</string>
     <string name="VortexSaveEdits">Keep edit history</string>
@@ -27,7 +27,7 @@
     <string name="VortexForwardBatchSeconds">%1$d seconds</string>
     <string name="VortexForwardBatch">Batch %1$d of %2$d sent. The next one goes in %3$d seconds.</string>
     <string name="VortexHeaderPremium">Premium and ads</string>
-    <string name="VortexLocalPremium">Unlock Premium features on this device</string>
+    <string name="VortexLocalPremium">Unlock Premium features</string>
     <string name="VortexLocalPremiumInfo">Only what the app itself decides. Limits kept by Telegram servers, such as 2 GB per file, stay.</string>
     <string name="VortexDisableAds">Hide ads</string>
     <string name="VortexHeaderApp">App</string>

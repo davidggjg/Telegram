@@ -9,7 +9,7 @@
     <string name="VortexSettings">VortexGram</string>
     <string name="VortexHeaderChats">צ\'אטים והודעות</string>
     <string name="VortexFolderLeft">עזבתי / הוסרתי</string>
-    <string name="VortexKeepLeftChats">לשמור קבוצות וערוצים שעזבתי או הוסרתי מהם</string>
+    <string name="VortexKeepLeftChats">צ\'אטים שעזבתי או הוסרתי</string>
     <string name="VortexKeepLeftChatsInfo">הם עוברים ללשונית משלהם, ומה שנמצא במכשיר נשאר זמין לקריאה.</string>
     <string name="VortexSaveDeleted">לשמור הודעות שאחרים מוחקים</string>
     <string name="VortexSaveEdits">לשמור היסטוריית עריכות</string>
@@ -27,7 +27,7 @@
     <string name="VortexForwardBatchSeconds">%1$d שניות</string>
     <string name="VortexForwardBatch">נגלה %1$d מתוך %2$d נשלחה. הבאה בעוד %3$d שניות.</string>
     <string name="VortexHeaderPremium">פרימיום ופרסומות</string>
-    <string name="VortexLocalPremium">פתיחת תכונות פרימיום במכשיר</string>
+    <string name="VortexLocalPremium">פתיחת תכונות פרימיום</string>
     <string name="VortexLocalPremiumInfo">רק מה שהאפליקציה עצמה קובעת. מגבלות של שרתי טלגרם, כמו 2 ג״ב לקובץ, נשארות.</string>
     <string name="VortexDisableAds">הסתרת פרסומות</string>
     <string name="VortexHeaderApp">האפליקציה</string>

@@ -4982,7 +4982,7 @@ public class LocaleController {
 
                     String assetPath = LocalizationUtils.getLocalizationAsset(currentLocale);
                     // VortexGram: on a Hebrew phone our own texts are in Hebrew whatever language Telegram itself is set to.
-                    if (assetPath == null && systemDefaultLocale != null && "he".equals(new Locale(systemDefaultLocale.getLanguage()).toLanguageTag())) {
+                    if ((assetPath == null || TextUtils.equals(assetPath, LocalizationUtils.DEFAULT_LOCALIZATION)) && systemDefaultLocale != null && "he".equals(new Locale(systemDefaultLocale.getLanguage()).toLanguageTag())) {
                         assetPath = LocalizationUtils.getLocalizationAsset(systemDefaultLocale);
                     }
                     if (assetPath == null || TextUtils.equals(assetPath, LocalizationUtils.DEFAULT_LOCALIZATION)) {

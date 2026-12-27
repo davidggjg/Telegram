@@ -1,24 +1,29 @@
-# Nagram XF
+# VortexGram
 
-A fork of [Nagram X](https://github.com/risin42/NagramX) with additional features.
-Includes most features from exteraGram and AyuGram.
+An unofficial Telegram client for Android (8.1 and later).
 
-## Sponsor
+VortexGram is based on [NagramXF](https://github.com/Keeperorowner/NagramXF), and includes work from
+[Nagram X](https://github.com/risin42/NagramX), [AyuGram](https://github.com/AyuGram/AyuGram4A) and exteraGram.
+Thanks to their developers. The source code is published under the same license, see [LICENSE](LICENSE).
 
-* [Sponsor NagramXF (Afdian / Crypto)](https://nagramxf.com/donate)
+On top of NagramXF it adds:
+
+* Chats you left or were removed from stay in their own folder, readable and searchable, until you remove them.
+* "Download all media" of a chat, with a working stop button.
+* Downloads and uploads that continue in the background.
+* Forwarding in batches with a configurable size and delay.
+* The settings in Hebrew.
 
 ## Download
 
-* [Telegram Channel](https://t.me/NagramXF)
-* [Telegram Beta Channel](https://t.me/NagramXFBetaAPKs)
-* [GitHub Releases](https://github.com/Keeperorowner/NagramXF/releases)
+* [GitHub Releases](https://github.com/davidggjg/Telegram/releases)
 
 ## Compilation Guide
 
 1. Clone the repository with its submodules:
 
     ```bash
-    git clone --recursive --shallow-submodules https://github.com/Keeperorowner/NagramXF.git NagramXF
+    git clone --recursive --shallow-submodules https://github.com/davidggjg/Telegram.git VortexGram
     ```
 
     If you already cloned the repository without submodules, run:

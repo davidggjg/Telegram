@@ -1,5 +1,7 @@
 """Builds what the smoke test needs on the device: an offline account and a group it was removed from."""
 import base64
+import hashlib
+import os
 import sqlite3
 import struct
 import sys
@@ -62,7 +64,7 @@ def database(path):
         # "start = 1" marks the end of the history, as the app does once the server refuses the chat
         db.execute('REPLACE INTO messages_holes VALUES(?,?,?)', (-chat_id, 1, 1))
         db.execute('REPLACE INTO dialogs VALUES(' + ','.join('?' * 18) + ')',
-                   (-chat_id, now - 86400 + 3600, 0, 60, 60, 60, 0, 0, 1, 0, 0, 0, 0, None, 0, 0, 0, 0))
+                   (-chat_id, now - 86400 + 3600, 0, 60, 60, 60, 0, 0, 1, 0, 0, 0, 0, None, 0, None, 0, 0))
     db.commit()
     print('dialogs in database:', db.execute('SELECT did, last_mid FROM dialogs').fetchall())
     db.close()
@@ -75,7 +77,24 @@ def kept(path):
                 '    <set name="kept_%d">%s</set>\n    <set name="opened_%d">%s</set>\n</map>\n' % (USER_ID, ids, USER_ID, ids))
 
 
-if sys.argv[1] == 'kept':
+def network(path):
+    """tgnet.dat with a random key. Without one the app logs the account out before showing anything."""
+    yes, no = i32(0x997275b5), i32(0xbc799737)
+    key = os.urandom(256)
+    key_id = hashlib.sha1(key).digest()[-8:]
+    datacenter = (i32(13) + i32(2) + i32(0) + i32(0)
+                  + i32(1) + string('149.154.167.50') + i32(443) + i32(0) + string('')
+                  + i32(0) + i32(0) + i32(0) + no
+                  + i32(256) + key + key_id + (i32(0) + i64(0)) * 2 + i32(1) + i32(0) + i32(0))
+    data = (i32(5) + no + no + string('en') + yes + i32(2) + i32(0) + i32(int(time.time())) + i64(1) + no
+            + i32(int(time.time())) + i32(0) + i32(1) + datacenter)
+    with open(path, 'wb') as f:
+        f.write(i32(len(data)) + data + b'\0' * 4)
+
+
+if sys.argv[1] == 'network':
+    network(sys.argv[2])
+elif sys.argv[1] == 'kept':
     kept(sys.argv[2])
 elif sys.argv[1] == 'prefs':
     prefs(sys.argv[2])
