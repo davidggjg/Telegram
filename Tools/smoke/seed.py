@@ -92,7 +92,36 @@ def network(path):
         f.write(i32(len(data)) + data + b'\0' * 4)
 
 
-if sys.argv[1] == 'network':
+def downgrade(path):
+    """Turns the database into one of VortexGram 13.1.1, to test updating from it."""
+    db = sqlite3.connect(path)
+    for table in ('dialog_filter_neko', 'dialog_filter_cache', 'news_feed_messages', 'news_feed_state',
+                  'onchain_offer_intents', 'widget_heights', 'widget_state'):
+        db.execute('DROP TABLE IF EXISTS ' + table)
+    for index in ('folder_pinned_date_idx_dialogs', 'folder_users_date_idx_dialogs', 'stickersets2_short_name',
+                  'uid_type_date_mid_idx_media_topics_v2', 'unread_idx_messages_topics', 'unread_idx_messages_v2',
+                  'unsent_idx_messages_v2'):
+        db.execute('DROP INDEX IF EXISTS ' + index)
+    db.execute('CREATE TABLE dialog_filter(id INTEGER PRIMARY KEY, ord INTEGER, unread_count INTEGER, flags INTEGER,'
+               ' title TEXT, color INTEGER DEFAULT -1, entities BLOB, noanimate INTEGER)')
+    db.execute("INSERT INTO dialog_filter VALUES(2, 1, 0, 4, 'OldFolder', -1, NULL, 0)")
+    db.execute('PRAGMA user_version = 179')
+    db.commit()
+    db.close()
+
+
+def folders(path):
+    db = sqlite3.connect(path)
+    print('version', db.execute('PRAGMA user_version').fetchone()[0], 'folders',
+          [r[0] for r in db.execute('SELECT title FROM dialog_filter_neko ORDER BY ord')])
+    db.close()
+
+
+if sys.argv[1] == 'downgrade':
+    downgrade(sys.argv[2])
+elif sys.argv[1] == 'folders':
+    folders(sys.argv[2])
+elif sys.argv[1] == 'network':
     network(sys.argv[2])
 elif sys.argv[1] == 'kept':
     kept(sys.argv[2])

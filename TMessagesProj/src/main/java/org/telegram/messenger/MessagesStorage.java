@@ -399,6 +399,7 @@ public class MessagesStorage extends BaseController {
                         FileLog.e(e2);
                     }
                 }
+                importOfficialFolders();
                 if (version < LAST_DB_VERSION) {
                     try {
                         updateDbToLastVersion(version);
@@ -447,6 +448,23 @@ public class MessagesStorage extends BaseController {
             showClearDatabaseAlert = false;//getDatabaseSize() > 150 * 1024 * 1024;
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseOpened);
         });
+    }
+
+    /**
+     * VortexGram: builds up to 13.1.1 used Telegram's own table for folders. This base has another one, which only a
+     * new database gets, so without this an update would leave you with no folders at all.
+     */
+    private void importOfficialFolders() {
+        try {
+            if (database.executeInt("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'dialog_filter_neko'") > 0
+                    || database.executeInt("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'dialog_filter'") == 0) {
+                return;
+            }
+            database.executeFast("CREATE TABLE dialog_filter_neko(id INTEGER PRIMARY KEY, ord INTEGER, unread_count INTEGER, flags INTEGER, title TEXT, emoticon TEXT, color INTEGER DEFAULT -1, entities BLOB, noanimate INTEGER, type INTEGER DEFAULT 0, local INTEGER DEFAULT 0)").stepThis().dispose();
+            database.executeFast("INSERT INTO dialog_filter_neko SELECT id, ord, unread_count, flags, title, '', color, entities, noanimate, 0, 0 FROM dialog_filter").stepThis().dispose();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     private void clearLoadingDialogsOffsets() {

@@ -76,11 +76,17 @@ push_owned "$OUT/kept.xml" $DATA/shared_prefs/vortex_left_chats.xml
 launch; pause 25; shot empty-list
 adb shell am force-stop $PKG; pause 2
 
-mkdir -p "$OUT/db"
-for f in cache4.db cache4.db-wal cache4.db-shm; do adb pull $DATA/files/$f "$OUT/db/$f" > /dev/null 2>&1; done
+pull_db() {
+  rm -rf "$OUT/db"; mkdir -p "$OUT/db"
+  for f in cache4.db cache4.db-wal cache4.db-shm; do adb pull $DATA/files/$f "$OUT/db/$f" > /dev/null 2>&1; done
+}
+push_db() {
+  adb shell rm -f $DATA/files/cache4.db-wal $DATA/files/cache4.db-shm
+  push_owned "$OUT/db/cache4.db" $DATA/files/cache4.db
+}
+pull_db
 python3 -I "$HERE/seed.py" database "$OUT/db/cache4.db" | tee -a "$OUT/result.txt"
-adb shell rm -f $DATA/files/cache4.db-wal $DATA/files/cache4.db-shm
-push_owned "$OUT/db/cache4.db" $DATA/files/cache4.db
+push_db
 launch; pause 20; shot chat-list
 adb shell input tap $((W * 75 / 100)) $((H * 23 / 100)); pause 3; shot left-tab
 grep -q "Kicked group" "$OUT"/*left-tab.xml && note "ok: kept chat is listed" || note "CHECK: kept chat not seen in the folder"
@@ -112,6 +118,14 @@ done
 adb shell input keyevent HOME; pause 20
 adb shell monkey -p $PKG --pct-syskeys 0 --pct-appswitch 0 --pct-majornav 0 -s 7 --throttle 120 400 > "$OUT/monkey.txt" 2>&1
 pause 5; shot after-monkey
+
+# Updating from VortexGram 13.1.1: chats and folders must survive.
+adb shell am force-stop $PKG; pause 2
+pull_db; python3 -I "$HERE/seed.py" downgrade "$OUT/db/cache4.db"; push_db
+launch; pause 25; shot after-update
+adb shell am force-stop $PKG; pause 2
+pull_db; python3 -I "$HERE/seed.py" folders "$OUT/db/cache4.db" | tee -a "$OUT/result.txt"
+grep -q "OldFolder" "$OUT/result.txt" || { note "FOLDERS LOST in the update"; FAILED=1; }
 
 adb logcat -d > "$OUT/logcat.txt"
 adb pull $DATA/files/crashlogs "$OUT/" > /dev/null 2>&1
