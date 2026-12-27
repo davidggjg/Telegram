@@ -89,9 +89,9 @@ python3 -I "$HERE/seed.py" database "$OUT/db/cache4.db" | tee -a "$OUT/result.tx
 push_db
 launch; pause 20; shot chat-list
 adb shell input tap $((W * 75 / 100)) $((H * 23 / 100)); pause 3; shot left-tab
-grep -q "Kicked group" "$OUT"/*left-tab.xml && note "ok: kept chat is listed" || note "CHECK: kept chat not seen in the folder"
-
-adb shell am start -a com.tmessages.openchat1 --el chatId 1500000001 -p $PKG; pause 8; shot chat
+# The list draws its rows itself, so what it shows is checked by opening the second one.
+adb shell input tap $((W / 2)) $((H * 43 / 100)); pause 8; shot chat
+grep -q "Kicked group" "$OUT"/*-chat.xml && note "ok: kept chat opens from its folder" || { note "KEPT CHAT did not open"; FAILED=1; }
 for i in 1 2 3 4 5 6 7 8; do drag 25 80 150; pause 0.6; done
 pause 2; shot chat-top
 grep -qE 'kept message [1-5][^0-9]' "$OUT"/*chat-top.xml && note "ok: history opens to its beginning" || note "CHECK: beginning of history not seen"

@@ -123,6 +123,11 @@ abstract class GenerateLocalizationUtilsJavaTask : DefaultTask() {
                     java.appendLine("\";")
                 }
 
+                // Locale.getLanguage() still answers with the old code for Hebrew on Android.
+                if (plainLanguages.contains("he")) {
+                    java.appendLine("            case \"iw\": return \"${getLocalizationAssetName("he")}\";")
+                }
+
                 java.appendLine("            default: return null;")
                 java.appendLine("        }")
                 java.appendLine("    }")
