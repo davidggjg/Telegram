@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -10,9 +10,14 @@
 package com.radolyn.ayugram.database.entities;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
-@Entity()
+@Entity(
+        indices = {
+                @Index(value = {"deletedMessageId"})
+        }
+)
 public class DeletedMessageReaction {
     @PrimaryKey(autoGenerate = true)
     public long fakeReactionId;
@@ -25,4 +30,5 @@ public class DeletedMessageReaction {
 
     public int count;
     public boolean selfSelected;
+    public boolean isPaid;
 }

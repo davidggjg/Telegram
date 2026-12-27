@@ -36,6 +36,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.BlobDrawable;
@@ -48,6 +49,8 @@ import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.Text;
 import org.telegram.ui.Components.WaveDrawable;
+
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class CaptionStory extends CaptionContainerView {
 
@@ -527,12 +530,12 @@ public class CaptionStory extends CaptionContainerView {
 
     @Override
     protected int getCaptionPremiumLimit() {
-        return MessagesController.getInstance(currentAccount).storyCaptionLengthLimitPremium;
+        return MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitPremium.get();
     }
 
     @Override
     protected int getCaptionDefaultLimit() {
-        return MessagesController.getInstance(currentAccount).storyCaptionLengthLimitDefault;
+        return MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitDefault.get();
     }
 
     private RoundVideoRecorder currentRecorder;
@@ -651,7 +654,7 @@ public class CaptionStory extends CaptionContainerView {
                     locked = true;
 
                     try {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                        if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
                     } catch (Exception ignore) {}
                 }
                 invalidate();
@@ -717,7 +720,7 @@ public class CaptionStory extends CaptionContainerView {
                 .show();
         TextView button = (TextView) d.getButton(DialogInterface.BUTTON_POSITIVE);
         if (button != null) {
-            button.setTextColor(Theme.getColor(Theme.key_text_RedBold, resourcesProvider));
+            ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
         }
     }
 

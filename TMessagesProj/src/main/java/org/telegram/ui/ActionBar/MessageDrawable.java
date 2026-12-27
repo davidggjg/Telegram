@@ -23,9 +23,9 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.blur3.utils.NinePatchBuilder;
-
+import xyz.nextalone.nagram.NaConfig;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -85,6 +85,24 @@ public class MessageDrawable extends Drawable {
             {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff}
     };
 
+    private boolean shapeCacheRemoveMessageTail;
+    private boolean shapeCacheRemoveMessageTailSet;
+
+    /** Drops cached radius/shadow/path state whenever the remove-message-tail option changes. */
+    private boolean ensureShapeCacheState() {
+        boolean removeMessageTail = NaConfig.INSTANCE.getRemoveMessageTail().Bool();
+        if (!shapeCacheRemoveMessageTailSet || shapeCacheRemoveMessageTail != removeMessageTail) {
+            shapeCacheRemoveMessageTailSet = true;
+            shapeCacheRemoveMessageTail = removeMessageTail;
+            for (int i = 0; i < currentBackgroundDrawableRadius.length; i++) {
+                Arrays.fill(currentBackgroundDrawableRadius[i], -1);
+            }
+            Arrays.fill(currentShadowDrawableRadius, -1);
+            transitionDrawable = null;
+        }
+        return removeMessageTail;
+    }
+
     public static final int TYPE_TEXT = 0;
     public static final int TYPE_MEDIA = 1;
     public static final int TYPE_PREVIEW = 2;
@@ -110,6 +128,11 @@ public class MessageDrawable extends Drawable {
         this(type, out, selected, null);
     }
 
+    /** TYPE_MEDIA bubbles have no tail inset: the body spans the bounds minus the padding on both sides */
+    public boolean isMediaType() {
+        return currentType == TYPE_MEDIA;
+    }
+
     public MessageDrawable(int type, boolean out, boolean selected, Theme.ResourcesProvider resourcesProvider) {
         super();
         this.resourcesProvider = resourcesProvider;
@@ -119,6 +142,22 @@ public class MessageDrawable extends Drawable {
         path = new Path();
         selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         alpha = 255;
+    }
+
+    // compact mode: incoming bubbles are not drawn, outgoing ones are a solid tint without gradient or shadow
+    // the cached bubble bitmap is rendered through draw(), and must not be left empty by compact mode
+    private boolean renderingBackgroundCache;
+
+    private boolean isCompact() {
+        return Theme.isCompactMode(resourcesProvider) && currentType != TYPE_PREVIEW && overrideColor == null;
+    }
+
+    private int getCompactOutColor() {
+        int color = getColor(Theme.key_chat_compact_outBackground);
+        if (isSelected) {
+            color = ColorUtils.setAlphaComponent(color, Math.min(0xFF, Color.alpha(color) * 2));
+        }
+        return ColorUtils.compositeColors(color, getColor(Theme.key_chat_compact_background));
     }
 
     public boolean hasGradient() {
@@ -197,6 +236,12 @@ public class MessageDrawable extends Drawable {
             gradientColor2 = 0;
             gradientColor3 = 0;
             animatedGradient = false;
+        } else if (isOut && isCompact()) {
+            color = getCompactOutColor();
+            gradientColor1 = 0;
+            gradientColor2 = 0;
+            gradientColor3 = 0;
+            animatedGradient = false;
         } else if (isOut) {
             color = getColor(isSelected ? Theme.key_chat_outBubbleSelected : Theme.key_chat_outBubble);
             gradientColor1 = getCurrentColor(Theme.key_chat_outBubbleGradient1);
@@ -238,7 +283,6 @@ public class MessageDrawable extends Drawable {
                     if (currentType != TYPE_PREVIEW) {
                         motionBackground[num].setPostInvalidateParent(true);
                     }
-                    motionBackground[num].setRoundRadius(dp(1));
                 }
                 motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3, crosfadeFromBitmap);
                 crosfadeFromBitmapShader.setLocalMatrix(matrix);
@@ -258,7 +302,6 @@ public class MessageDrawable extends Drawable {
                     if (currentType != TYPE_PREVIEW) {
                         motionBackground[num].setPostInvalidateParent(true);
                     }
-                    motionBackground[num].setRoundRadius(dp(1));
                 }
                 motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3);
                 gradientShader = motionBackground[num].getBitmapShader();
@@ -326,6 +369,7 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getBackgroundDrawable() {
+        ensureShapeCacheState();
         int newRad;
         if (overrideRoundRadius != 0) {
             newRad = overrideRoundRadius;
@@ -357,16 +401,19 @@ public class MessageDrawable extends Drawable {
         int color;
         if (overrideColor != null) {
             color = overrideColor;
+        } else if (isOut && isCompact()) {
+            color = getCompactOutColor();
         } else if (isSelected) {
             color = getColor(isOut ? Theme.key_chat_outBubbleSelected : Theme.key_chat_inBubbleSelected);
         } else {
             color = getColor(isOut ? Theme.key_chat_outBubble : Theme.key_chat_inBubble);
         }
 
-        boolean drawWithShadow = shadow && gradientShader == null && !isSelected && !isCrossfadeBackground;
+        boolean drawWithShadow = shadow && gradientShader == null && !isSelected && !isCrossfadeBackground && !isCompact();
         int shadowColor = getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow);
         if (lastDrawWithShadow != drawWithShadow || currentBackgroundDrawableRadius[idx2][idx] != newRad || (drawWithShadow && shadowDrawableColor[idx] != shadowColor) || backgroundDrawableColor[idx2][idx] != color) {
             currentBackgroundDrawableRadius[idx2][idx] = newRad;
+            renderingBackgroundCache = true;
             try {
                 Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bitmap);
@@ -409,6 +456,7 @@ public class MessageDrawable extends Drawable {
             } catch (Throwable ignore) {
 
             }
+            renderingBackgroundCache = false;
         }
         lastDrawWithShadow = drawWithShadow;
         backgroundDrawableColor[idx2][idx] = color;
@@ -416,6 +464,7 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getTransitionDrawable(int color) {
+        ensureShapeCacheState();
         if (transitionDrawable == null) {
             Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
@@ -446,7 +495,8 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getShadowDrawable() {
-        if (isCrossfadeBackground) {
+        ensureShapeCacheState();
+        if (isCrossfadeBackground || isCompact()) {
             return null;
         }
         if (gradientShader == null && !isSelected && crossfadeFromDrawable == null) {
@@ -558,6 +608,9 @@ public class MessageDrawable extends Drawable {
     }
 
     public void draw(Canvas canvas, Paint paintToUse) {
+        if (!isOut && isCompact() && !renderingBackgroundCache) {
+            return;
+        }
         Rect bounds = getBounds();
         if (paintToUse == null && paint.getStyle() == Paint.Style.FILL && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0) {
             Drawable background = getBackgroundDrawable();
@@ -608,7 +661,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, NaConfig.INSTANCE.getRemoveMessageTail().Bool());
         } else {
             path = this.path;
             invalidatePath = true;
@@ -661,7 +714,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, NaConfig.INSTANCE.getRemoveMessageTail().Bool());
         } else {
             path = this.path;
             invalidatePath = true;
@@ -678,11 +731,12 @@ public class MessageDrawable extends Drawable {
         if (rad > heightHalf) {
             rad = heightHalf;
         }
+        boolean removeMessageTail = NaConfig.INSTANCE.getRemoveMessageTail().Bool();
         if (isOut) {
             // LEFT-BOTTOM <- RIGHT-BOTTOM
             if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
                 int radToUse = botButtonsBottom ? nearRad : rad;
-                if (currentType == TYPE_MEDIA) {
+                if (currentType == TYPE_MEDIA || removeMessageTail) {
                     path.moveTo(bounds.right - dp(8) - radToUse, bounds.bottom - padding);
                 } else {
                     path.moveTo(bounds.right - dp(2.6f), bounds.bottom - padding);
@@ -734,9 +788,16 @@ public class MessageDrawable extends Drawable {
                 }
             } else {
                 if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
-                    path.lineTo(bounds.right - dp(8), bounds.bottom - padding - smallRad - dp(3));
-                    rect.set(bounds.right - dp(8), bounds.bottom - padding - smallRad * 2 - dp(9), bounds.right - dp(7) + smallRad * 2, bounds.bottom - padding - dp(1));
-                    path.arcTo(rect, 180, -83, false);
+                    if (removeMessageTail) {
+                        int radToUse = isBottomNear ? nearRad : rad;
+                        path.lineTo(bounds.right - dp(8), bounds.bottom - padding - radToUse);
+                        rect.set(bounds.right - dp(8) - radToUse * 2, bounds.bottom - padding - radToUse * 2, bounds.right - dp(8), bounds.bottom - padding);
+                        path.arcTo(rect, 0, 90, false);
+                    } else {
+                        path.lineTo(bounds.right - dp(8), bounds.bottom - padding - smallRad - dp(3));
+                        rect.set(bounds.right - dp(8), bounds.bottom - padding - smallRad * 2 - dp(9), bounds.right - dp(7) + smallRad * 2, bounds.bottom - padding - dp(1));
+                        path.arcTo(rect, 180, -83, false);
+                    }
                 } else {
                     path.lineTo(bounds.right - dp(8), top - topY + currentBackgroundHeight);
                 }
@@ -745,7 +806,7 @@ public class MessageDrawable extends Drawable {
             if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
                 int radToUse = botButtonsBottom ? nearRad : rad;
 
-                if (currentType == TYPE_MEDIA) {
+                if (currentType == TYPE_MEDIA || removeMessageTail) {
                     path.moveTo(bounds.left + dp(8) + radToUse, bounds.bottom - padding);
                 } else {
                     path.moveTo(bounds.left + dp(2.6f), bounds.bottom - padding);
@@ -791,9 +852,16 @@ public class MessageDrawable extends Drawable {
                 }
             } else {
                 if (drawFullBubble || currentType == TYPE_PREVIEW || customPaint || drawFullBottom) {
-                    path.lineTo(bounds.left + dp(8), bounds.bottom - padding - smallRad - dp(3));
-                    rect.set(bounds.left + dp(7) - smallRad * 2, bounds.bottom - padding - smallRad * 2 - dp(9), bounds.left + dp(8), bounds.bottom - padding - dp(1));
-                    path.arcTo(rect, 0, 83, false);
+                    if (removeMessageTail) {
+                        int radToUse = isBottomNear || botButtonsBottom ? nearRad : rad;
+                        path.lineTo(bounds.left + dp(8), bounds.bottom - padding - radToUse);
+                        rect.set(bounds.left + dp(8), bounds.bottom - padding - radToUse * 2, bounds.left + dp(8) + radToUse * 2, bounds.bottom - padding);
+                        path.arcTo(rect, 180, -90, false);
+                    } else {
+                        path.lineTo(bounds.left + dp(8), bounds.bottom - padding - smallRad - dp(3));
+                        rect.set(bounds.left + dp(7) - smallRad * 2, bounds.bottom - padding - smallRad * 2 - dp(9), bounds.left + dp(8), bounds.bottom - padding - dp(1));
+                        path.arcTo(rect, 0, 83, false);
+                    }
                 } else {
                     path.lineTo(bounds.left + dp(8), top - topY + currentBackgroundHeight);
                 }
@@ -863,11 +931,13 @@ public class MessageDrawable extends Drawable {
         Rect lastRect = new Rect();
         boolean lastDrawFullTop;
         boolean lastDrawFullBottom;
+        boolean lastRemoveMessageTail;
 
-        public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
-            boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+        public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop, boolean removeMessageTail) {
+            boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || lastRemoveMessageTail != removeMessageTail || !drawFullTop || !drawFullBottom;
             lastDrawFullTop = drawFullTop;
             lastDrawFullBottom = drawFullBottom;
+            lastRemoveMessageTail = removeMessageTail;
             lastRect.set(bounds);
             return invalidate;
         }

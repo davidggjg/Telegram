@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -22,7 +22,7 @@ public class AyuStateVariable {
             }
 
             resetAfter -= 1;
-            boolean currentVal = val;
+            var currentVal = val;
 
             if (resetAfter == 0) {
                 val = false;

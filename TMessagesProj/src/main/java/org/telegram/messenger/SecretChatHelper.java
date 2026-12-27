@@ -15,6 +15,8 @@ import android.text.TextUtils;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 
+import androidx.collection.LongSparseArray;
+
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.tgnet.ConnectionsManager;
@@ -34,6 +36,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+
+import tw.nekomimi.nekogram.utils.AlertUtil;
+import xyz.nextalone.nagram.NaConfig;
+import com.radolyn.ayugram.AyuConstants;
+import com.radolyn.ayugram.messages.AyuMessagesController;
+import com.radolyn.ayugram.messages.AyuHistoryDeletion;
+import com.radolyn.ayugram.messages.AyuSavePreferences;
 
 public class SecretChatHelper extends BaseController {
 
@@ -188,6 +197,7 @@ public class SecretChatHelper extends BaseController {
         TLRPC.EncryptedChat existingChat = getMessagesController().getEncryptedChatDB(newChat.id, false);
 
         if (newChat instanceof TLRPC.TL_encryptedChatRequested && existingChat == null) {
+
             long userId = newChat.participant_id;
             if (userId == getUserConfig().getClientUserId()) {
                 userId = newChat.admin_id;
@@ -248,7 +258,10 @@ public class SecretChatHelper extends BaseController {
             });
         }
         if (newChat instanceof TLRPC.TL_encryptedChatDiscarded && newChat.history_deleted) {
-            AndroidUtilities.runOnUIThread(() -> getMessagesController().deleteDialog(dialog_id, 0));
+            // don't delete encrypted chat dialog if save deleted messages is enabled
+            if (!NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool()) {
+                AndroidUtilities.runOnUIThread(() -> getMessagesController().deleteDialog(dialog_id, 0));
+            }
         }
     }
 
@@ -1139,22 +1152,11 @@ public class SecretChatHelper extends BaseController {
                     return newMessage;
                 } else if (serviceMessage.action instanceof TLRPC.TL_decryptedMessageActionFlushHistory) {
                     long did = DialogObject.makeEncryptedDialogId(chat.id);
-                    AndroidUtilities.runOnUIThread(() -> {
-                        TLRPC.Dialog dialog = getMessagesController().dialogs_dict.get(did);
-                        if (dialog != null) {
-                            dialog.unread_count = 0;
-                            getMessagesController().dialogMessage.remove(dialog.id);
-                        }
-                        getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
-                            getNotificationsController().processReadMessages(null, did, 0, Integer.MAX_VALUE, false);
-                            LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
-                            dialogsToUpdate.put(did, 0);
-                            getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
-                        }));
-                        getMessagesStorage().deleteDialog(did, 1);
-                        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
-                        getNotificationCenter().postNotificationName(NotificationCenter.removeAllMessagesFromDialog, did, false, null);
-                    });
+                    // 负 ID 分界点区分此次清空前后的消息，后到的新消息不属于清空范围。
+                    int boundary = getUserConfig().getNewMessageId();
+                    getUserConfig().saveConfig(false);
+                    Utilities.stageQueue.postRunnable(() -> AyuMessagesController.getInstance().onHistoryFlushed(
+                            currentAccount, did, boundary + 1, -1, this::performFlushEncryptedHistory));
                     return null;
                 } else if (serviceMessage.action instanceof TLRPC.TL_decryptedMessageActionDeleteMessages) {
                     if (!serviceMessage.action.random_ids.isEmpty()) {
@@ -2027,6 +2029,7 @@ public class SecretChatHelper extends BaseController {
                         });
                     } else {
                         delayedEncryptedChatUpdates.clear();
+                        AlertUtil.showToast(error1);
                         AndroidUtilities.runOnUIThread(() -> {
                             if (!((Activity) context).isFinishing()) {
                                 startingSecretChat = false;
@@ -2036,7 +2039,7 @@ public class SecretChatHelper extends BaseController {
                                     FileLog.e(e);
                                 }
                                 AlertDialog.Builder builder = new AlertDialog.Builder(context);
-                                builder.setTitle(LocaleController.getString(R.string.AppName));
+                                builder.setTitle(LocaleController.getString(R.string.NagramX));
                                 builder.setMessage(LocaleController.getString(R.string.CreateEncryptedChatError));
                                 builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
                                 builder.show().setCanceledOnTouchOutside(true);
@@ -2046,6 +2049,7 @@ public class SecretChatHelper extends BaseController {
                 }, ConnectionsManager.RequestFlagFailOnServerErrors);
             } else {
                 delayedEncryptedChatUpdates.clear();
+                AlertUtil.showToast(error);
                 AndroidUtilities.runOnUIThread(() -> {
                     startingSecretChat = false;
                     if (!((Activity) context).isFinishing()) {
@@ -2065,4 +2069,23 @@ public class SecretChatHelper extends BaseController {
             //don't promt
         }
     }
+
+    // save deleted start
+    private void performFlushEncryptedHistory(AyuHistoryDeletion deletion) {
+        if (!deletion.captured) return;
+        long did = deletion.dialogId;
+        ArrayList<Integer> ids = new ArrayList<>(deletion.messageIds);
+        getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(did, ids, false, true, 0, 0);
+            getMessagesStorage().updateDialogsWithDeletedMessages(did, 0, ids, dialogIds);
+            AndroidUtilities.runOnUIThread(() -> {
+                LongSparseArray<ArrayList<Integer>> removed = new LongSparseArray<>();
+                removed.put(did, ids);
+                getNotificationsController().removeDeletedMessagesFromNotifications(removed, false);
+                getNotificationCenter().postNotificationName(AyuConstants.HISTORY_FLUSHED_NOTIFICATION, did, deletion);
+                getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+            });
+        });
+    }
+    // save deleted end
 }

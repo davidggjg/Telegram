@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import xyz.nextalone.nagram.NaConfig;
+
 public class SearchAdapterHelper {
 
     public static class HashtagObject {
@@ -97,6 +99,11 @@ public class SearchAdapterHelper {
 
     public SearchAdapterHelper(boolean allAsGlobal) {
         allResultsAreGlobal = allAsGlobal;
+    }
+
+    public SearchAdapterHelper(boolean allAsGlobal, int account) {
+        this(allAsGlobal);
+        currentAccount = account;
     }
 
     public void setAllowGlobalResults(boolean value) {

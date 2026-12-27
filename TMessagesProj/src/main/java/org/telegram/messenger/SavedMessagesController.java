@@ -468,6 +468,7 @@ public class SavedMessagesController {
     public boolean updatedDialogCount(long dialogId, int messagesCount, boolean forceIfCountNotLoaded) {
         for (int i = 0; i < allDialogs.size(); ++i) {
             SavedDialog d = allDialogs.get(i);
+            if (d == null) continue;
             if (d.dialogId == dialogId) {
                 if (d.messagesCount != messagesCount || (!d.messagesCountLoaded && forceIfCountNotLoaded)) {
                     d.messagesCount = messagesCount;
@@ -630,8 +631,8 @@ public class SavedMessagesController {
         }
         int limit = (
             UserConfig.getInstance(currentAccount).isPremium() ?
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitPremium :
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitDefault
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitPremium.get() :
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
         );
         if (newOrder.size() > limit) {
             return false;
@@ -653,8 +654,8 @@ public class SavedMessagesController {
         ArrayList<Long> currentOrder = getCurrentPinnedOrder(allDialogs);
         int limit = (
             UserConfig.getInstance(currentAccount).isPremium() ?
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitPremium :
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitDefault
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitPremium.get() :
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
         );
         if (newOrder.size() > limit) {
             return false;

@@ -39,6 +39,8 @@ public class SnowflakesEffect {
 
     Bitmap particleBitmap;
 
+    public boolean occupyStatusBar = true;
+
     private long lastAnimationTime;
 
     private class Particle {
@@ -165,6 +167,7 @@ public class SnowflakesEffect {
         if (parent == null || canvas == null || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
             return;
         }
+        updateColors(); // cheap (cached), follows theme switches: owners never call it
 
         if (batchParticlesBuffer != null) {
             final int count = Math.min(maxCount, particles.size());
@@ -193,7 +196,7 @@ public class SnowflakesEffect {
         if (particles.size() < maxCount) {
             for (int i = 0; i < createPerFrame; i++) {
                 if (particles.size() < maxCount && Utilities.random.nextFloat() > 0.7f) {
-                    int statusBarHeight = AndroidUtilities.statusBarHeight;
+                    int statusBarHeight = occupyStatusBar ? AndroidUtilities.statusBarHeight : 0;
                     float cx = Utilities.random.nextFloat() * parent.getMeasuredWidth();
                     float cy;
                     if (viewType == 0) {

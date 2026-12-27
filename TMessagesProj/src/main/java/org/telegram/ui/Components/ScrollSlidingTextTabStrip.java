@@ -50,7 +50,10 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Stories.recorder.HintView2;
 
+import tw.nekomimi.nekogram.NekoConfig;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 
 public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements Theme.Colorable {
 
@@ -487,9 +490,12 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     }
 
     public void addTextTab(final int id, CharSequence text) {
-        addTextTab(id, text, null);
+        addTextTab(id, text, null, null);
     }
     public void addTextTab(final int id, CharSequence text, SparseArray<View> viewsCache) {
+        addTextTab(id, text, viewsCache, null);
+    }
+    public void addTextTab(final int id, CharSequence text, SparseArray<View> viewsCache, OnLongClickListener listener) {
         int position = tabCount++;
         if (position == 0 && selectedTabId == -1) {
             selectedTabId = id;
@@ -569,6 +575,9 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         positionToWidth.put(position, tabWidth);
 
         updateColors();
+        if (listener != null) {
+            tab.setOnLongClickListener(listener);
+        }
     }
 
     public void scrollTo(int pageId, int position1, View v) {
@@ -664,7 +673,15 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         }
 //        selectorDrawable.setColor(processColor(Theme.getColor(tabLineColorKey, resourcesProvider)));
         selectorDrawable.setColor(Theme.multAlpha(processColor(Theme.getColor(activeTextColorKey, resourcesProvider)), .15f));
+        if (backgroundDrawable != null) {
+            // glass background is drawn manually (not the view background), so the theme dispatcher does not reach it
+            backgroundDrawable.updateColors();
+        }
         invalidate();
+    }
+    @Override
+    public void addColorKeys(HashSet<Integer> colors) {
+        colors.add(activeTextColorKey);
     }
 
     public int getCurrentTabId() {
@@ -761,6 +778,11 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
                 getPaddingLeft() + (int) r - dp(4),
                 height - getPaddingBottom() - dp(4)
             );
+            if (NekoConfig.tabStyleStroke.Bool()) {
+                selectorDrawable.setStroke(AndroidUtilities.dp(1), processColor(Theme.getColor(activeTextColorKey, resourcesProvider)));
+            } else {
+                selectorDrawable.setStroke(0, 0);
+            }
             selectorDrawable.draw(canvas);
             selectorDrawable.setAlpha(wasAlpha);
 
@@ -827,20 +849,25 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             return;
         }
         final int currentScrollX = getScrollX();
-        final int left = child.getLeft();
-        final int width = child.getMeasuredWidth();
-        if (left - dp(50) < currentScrollX) {
-            if (smooth) {
-                smoothScrollTo(left - dp(50), 0);
-            } else {
-                scrollTo(left - dp(50), 0);
-            }
-        } else if (left + width + dp(21) > currentScrollX + getWidth()) {
-            if (smooth) {
-                smoothScrollTo(left + width, 0);
-            } else {
-                scrollTo(left + width, 0);
-            }
+        // keep the neighbouring tabs visible too, so the next ones can be reached by tapping
+        final View prevChild = tabsContainer.getChildAt(position - 1);
+        final View nextChild = tabsContainer.getChildAt(position + 1);
+        final int left = tabsContainer.getLeft() + (prevChild != null ? prevChild.getLeft() : child.getLeft());
+        final int right = tabsContainer.getLeft() + (nextChild != null ? nextChild.getRight() : child.getRight());
+        final int visibleLeft = currentScrollX + getPaddingLeft() + dp(7);
+        final int visibleRight = currentScrollX + getWidth() - getPaddingRight() - dp(7);
+        final int scrollX;
+        if (left < visibleLeft) {
+            scrollX = currentScrollX + left - visibleLeft;
+        } else if (right > visibleRight) {
+            scrollX = currentScrollX + right - visibleRight;
+        } else {
+            return;
+        }
+        if (smooth) {
+            smoothScrollTo(scrollX, 0);
+        } else {
+            scrollTo(scrollX, 0);
         }
     }
 
@@ -904,11 +931,15 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     }
 
     public void selectTabWithId(int id, float progress) {
+        selectTabWithId(id, progress, false);
+    }
+
+    public void selectTabWithId(int id, float progress, boolean force) {
         int position = idToPosition.get(id, -1);
         if (position < 0) {
             return;
         }
-        if (currentPosition == position) {
+        if (currentPosition == position && !force) {
             return;
         }
         if (progress < 0) {

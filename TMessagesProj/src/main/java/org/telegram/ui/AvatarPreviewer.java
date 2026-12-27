@@ -59,13 +59,19 @@ import org.telegram.ui.Components.RadialProgress2;
 import org.telegram.ui.Components.ScrimOptions;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
-import org.telegram.ui.Components.blur3.source.BlurredBackgroundSourceBitmap;
+import org.telegram.utils.glass.source.GlassSourceBitmap;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
 
 import java.util.Objects;
 
+import kotlin.Unit;
+import tw.nekomimi.nekogram.ui.BottomBuilder;
+import tw.nekomimi.nekogram.NekoConfig;
+
 public class AvatarPreviewer {
+
+    private static final int PREVIEW_CORNER_RADIUS_DP = 12;
 
     @SuppressLint("StaticFieldLeak")
     private static AvatarPreviewer INSTANCE;
@@ -384,7 +390,7 @@ public class AvatarPreviewer {
         private final ActionBarPopupWindow.ActionBarPopupWindowLayout menu;
         private final Callback callback;
         private final Theme.ResourcesProvider resourcesProvider;
-        private final BlurredBackgroundSourceBitmap iBlur3SourceBitmap = new BlurredBackgroundSourceBitmap();
+        private final GlassSourceBitmap iBlur3SourceBitmap = new GlassSourceBitmap();
         private final BlurredBackgroundDrawableViewFactory iBlur3Factory = new BlurredBackgroundDrawableViewFactory(iBlur3SourceBitmap);
 
         private AnimatorSet openAnimator;
@@ -446,30 +452,30 @@ public class AvatarPreviewer {
             addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
             avatarView = new AvatarView(context, resourcesProvider);
-            avatarView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(12)));
+            avatarView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(PREVIEW_CORNER_RADIUS_DP)));
             avatarView.setElevation(dp(4));
             avatarView.setClipToOutline(true);
             container.addView(avatarView, LayoutHelper.createFrame(0, 0, Gravity.CENTER_HORIZONTAL));
 
+            menu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(context, R.drawable.popup_fixed_alert4, resourcesProvider, 0);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 avatarView.setOutlineSpotShadowColor(0x80000000);
                 avatarView.setOutlineAmbientShadowColor(0x80000000);
             }
 
-            menu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(context, R.drawable.popup_fixed_alert, resourcesProvider, 0);
             menu.setBackground(iBlur3Factory.create(menu)
                 .setColorProvider(BlurredBackgroundProviderImpl.scrimMenuBackground(resourcesProvider))
                 .setPadding(dp(8))
                 .setHasPadding(true)
-                .setRadius(dp(12)));
+                .setRadius(dp(PREVIEW_CORNER_RADIUS_DP)));
             container.addView(menu, LayoutHelper.createFrameRelatively(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START));
         }
 
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            NotificationCenter.getInstance(UserConfig.selectedAccount).addObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(UserConfig.selectedAccount).addObserver(this, NotificationCenter.fileLoadProgressChanged);
+            NotificationCenter.getInstance(UserConfig.selectedAccount).addWeakObserver(this, NotificationCenter.fileLoaded);
+            NotificationCenter.getInstance(UserConfig.selectedAccount).addWeakObserver(this, NotificationCenter.fileLoadProgressChanged);
         }
 
         @Override
@@ -672,10 +678,9 @@ public class AvatarPreviewer {
 
         public AvatarView(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context);
-
             backupImageView = new BackupImageView(context);
             backupImageView.setAspectFit(true);
-            backupImageView.setRoundRadius(dp(12));
+            backupImageView.setRoundRadius(dp(PREVIEW_CORNER_RADIUS_DP));
             addView(backupImageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
             radialProgress = new RadialProgress2(this, resourcesProvider);

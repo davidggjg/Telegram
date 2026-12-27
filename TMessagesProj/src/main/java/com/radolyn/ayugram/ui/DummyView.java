@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -12,6 +12,7 @@ package com.radolyn.ayugram.ui;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.view.View;
+
 import org.telegram.messenger.MessageObject;
 
 @SuppressLint("ViewConstructor")

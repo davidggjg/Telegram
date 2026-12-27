@@ -8,8 +8,6 @@
 
 package org.telegram.messenger;
 
-import com.radolyn.ayugram.AyuConfig;
-
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.SystemClock;
@@ -42,6 +40,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 
+import tw.nekomimi.nekogram.DialogConfig;
+import xyz.nextalone.nagram.NaConfig;
 import me.vkryl.core.BitwiseUtils;
 
 public class ChatObject {
@@ -573,7 +573,7 @@ public class ChatObject {
             final TL_phone.getGroupParticipants req = new TL_phone.getGroupParticipants();
             req.call = getInputGroupCall();
             req.offset = nextLoadOffset != null ? nextLoadOffset : "";
-            req.limit = isConference ? currentAccount.getMessagesController().conferenceCallSizeLimit : 20;
+            req.limit = isConference ? currentAccount.getMessagesController().config.conferenceCallSizeLimit.get() : 20;
             currentAccount.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 loadingMembers = false;
                 if (fromBegin) {
@@ -1960,22 +1960,22 @@ public class ChatObject {
     }
 
     public static boolean isKickedFromChat(TLRPC.Chat chat) {
-        // VortexGram: Anti-Kick - being kicked does not make the chat unusable.
-        boolean kicked = !AyuConfig.antiKick && chat != null && chat.kicked;
-        return chat == null || chat instanceof TLRPC.TL_chatEmpty || isForbidden(chat) || kicked || chat.deactivated || chat.banned_rights != null && chat.banned_rights.view_messages;
+        return chat == null || chat instanceof TLRPC.TL_chatEmpty || isForbidden(chat) || chat.kicked || chat.deactivated || chat.banned_rights != null && chat.banned_rights.view_messages;
     }
 
     public static boolean isNotInChat(TLRPC.Chat chat) {
-        boolean kicked = !AyuConfig.antiKick && chat != null && chat.kicked;
-        return chat == null || chat instanceof TLRPC.TL_chatEmpty || isForbidden(chat) || chat.left || kicked || chat.deactivated;
+        if (!NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool()) {
+            return chat == null || chat instanceof TLRPC.TL_chatEmpty || isForbidden(chat) || chat.left || chat.kicked || chat.deactivated;
+        }
+
+        return chat == null || chat.left;
     }
 
     public static boolean isInChat(TLRPC.Chat chat) {
         if (chat == null || chat instanceof TLRPC.TL_chatEmpty || isForbidden(chat)) {
             return false;
         }
-        boolean kicked = !AyuConfig.antiKick && chat.kicked;
-        if (chat.left || kicked || chat.deactivated) {
+        if (chat.left || chat.kicked || chat.deactivated) {
             return false;
         }
         return true;
@@ -2635,6 +2635,14 @@ public class ChatObject {
     }
 
     public static boolean areTabsEnabled(TLRPC.Chat chat) {
+        if (chat != null && DialogConfig.hasCustomForumTabsConfig(-chat.id)) {
+            return DialogConfig.isCustomForumTabsEnable(-chat.id);
+        }
         return SharedConfig.forceForumTabs || chat != null && chat.forum_tabs;
+    }
+
+    /** The topics in a panel that slides in from the right: a forum's own choice, apart from its tabs; always in direct messages. */
+    public static boolean isSidebarEnabled(TLRPC.Chat chat) {
+        return chat != null && (chat.forum && chat.forum_sidebar || chat.monoforum);
     }
 }

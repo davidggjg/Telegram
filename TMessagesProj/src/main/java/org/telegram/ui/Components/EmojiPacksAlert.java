@@ -6,6 +6,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -71,6 +72,8 @@ import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.StickerEmojiCell;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Premium.PremiumButtonView;
 import org.telegram.ui.Components.Premium.PremiumFeatureBottomSheet;
@@ -82,6 +85,10 @@ import org.telegram.ui.ProfileActivity;
 import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.utils.ProxyUtil;
+import xyz.nextalone.nagram.NaConfig;
 
 public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
@@ -340,7 +347,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         containerView.setWillNotDraw(false);
         listView.setWillNotDraw(false);
         listView.setSelectorRadius(AndroidUtilities.dp(6));
-        listView.setSelectorDrawableColor(Theme.getColor(Theme.key_listSelector, resourceProvider));
+        ThemeBind.listSelectorColor(listView, Theme.key_listSelector, resourceProvider);
         listView.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), AndroidUtilities.dp(limitCount ? 8 : 68));
         listView.setLayoutManager(gridLayoutManager = new GridLayoutManager(context, 8));
         listView.addItemDecoration(new RecyclerView.ItemDecoration() {
@@ -381,7 +388,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                         dismiss();
                     } catch (Exception ignore) {}
                     try {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                        if (!NekoConfig.disableVibration.Bool()) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
                     } catch (Exception e) {}
                 }
                 return;
@@ -445,7 +452,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
                 LinearLayout layout = new LinearLayout(context);
                 Drawable shadowDrawable2 = ContextCompat.getDrawable(getContext(), R.drawable.popup_fixed_alert).mutate();
-                shadowDrawable2.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground), PorterDuff.Mode.MULTIPLY));
+                ThemeBind.drawableColorFilter(layout, shadowDrawable2, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
                 layout.setBackground(shadowDrawable2);
                 layout.addView(copyButton);
 
@@ -461,7 +468,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                 popupWindow.showAtLocation(view, Gravity.TOP | Gravity.LEFT, loc[0] - AndroidUtilities.dp(49) + view.getMeasuredWidth() / 2, loc[1] - AndroidUtilities.dp(52));
 
                 try {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                    if (!NekoConfig.disableVibration.Bool()) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
                 } catch (Exception e) {}
 
                 return true;
@@ -501,18 +508,18 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         containerView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
 
         shadowView = new View(context);
-        shadowView.setBackgroundColor(Theme.getColor(Theme.key_dialogShadowLine));
+        ThemeBind.backgroundColor(shadowView, Theme.key_dialogShadowLine);
         containerView.addView(shadowView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 1f / AndroidUtilities.density, Gravity.BOTTOM));
         shadowView.setTranslationY(-AndroidUtilities.dp(68));
 
         buttonsView = new FrameLayout(context);
-        buttonsView.setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
+        ThemeBind.backgroundColor(buttonsView, Theme.key_dialogBackground, resourcesProvider);
         containerView.addView(buttonsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 68, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
 
         addButtonView = new TextView(context);
         addButtonView.setVisibility(View.GONE);
-        addButtonView.setBackground(Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 24));
-        addButtonView.setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText));
+        ThemeBind.selectorBackground(addButtonView, Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 24), ThemeBind.of(Theme.key_featuredStickers_addButton), ThemeBind.adaptiveRipple(Theme.key_featuredStickers_addButton), resourcesProvider);
+        ThemeBind.textColor(addButtonView, Theme.key_featuredStickers_buttonText, resourcesProvider);
         addButtonView.setTypeface(AndroidUtilities.bold());
         addButtonView.setGravity(Gravity.CENTER);
         ScaleStateListAnimator.apply(addButtonView, .02f, 1.2f);
@@ -520,8 +527,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
         removeButtonView = new TextView(context);
         removeButtonView.setVisibility(View.GONE);
-        removeButtonView.setBackground(Theme.createRadSelectorDrawable(0x0fffffff & getThemedColor(Theme.key_text_RedBold), 0, 0));
-        removeButtonView.setTextColor(getThemedColor(Theme.key_text_RedBold));
+        ThemeBind.selectorBackground(removeButtonView, Theme.createRadSelectorDrawable(0x0fffffff & getThemedColor(Theme.key_text_RedBold), 0, 0), null, ThemeBind.alpha(Theme.key_text_RedBold, 0x0f), resourcesProvider);
+        ThemeBind.textColor(removeButtonView, Theme.key_text_RedBold, resourcesProvider);
         removeButtonView.setTypeface(AndroidUtilities.bold());
         removeButtonView.setGravity(Gravity.CENTER);
         removeButtonView.setClickable(true);
@@ -953,7 +960,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.stickersDidLoad);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.stickersDidLoad);
     }
 
     @Override
@@ -1096,6 +1103,15 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
     }
 
     boolean loaded = true;
+
+    private boolean shouldShowUnlockForPack(TLRPC.TL_messages_stickerSet stickerSet) {
+        return !UserConfig.getInstance(currentAccount).isPremium()
+            && stickerSet != null
+            && stickerSet.set != null
+            && MessageObject.isPremiumEmojiPack(stickerSet)
+            && (!stickerSet.set.emojis || !com.exteragram.messenger.utils.text.LocalCustomEmojiUtils.canInstallPremiumEmojiPacks());
+    }
+
     private void updateButton() {
         if (buttonsView == null) {
             return;
@@ -1273,7 +1289,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
     class SeparatorView extends View {
         public SeparatorView(Context context) {
             super(context);
-            setBackgroundColor(getThemedColor(Theme.key_chat_emojiPanelShadowLine));
+            ThemeBind.backgroundColor(this, Theme.key_chat_emojiPanelShadowLine, EmojiPacksAlert.this.resourcesProvider);
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.getShadowHeight());
             params.topMargin = AndroidUtilities.dp(14);
             setLayoutParams(params);
@@ -1318,7 +1334,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                 case VIEW_TYPE_TEXT:
                     TextView textView = (TextView) holder.itemView;
                     textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-                    textView.setTextColor(getThemedColor(Theme.key_chat_emojiPanelTrendingDescription));
+                    ThemeBind.textColor(textView, Theme.key_chat_emojiPanelTrendingDescription, EmojiPacksAlert.this.resourcesProvider);
                     textView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.PremiumPreviewEmojiPack)));
                     textView.setPadding(AndroidUtilities.dp(14), 0, AndroidUtilities.dp(30), AndroidUtilities.dp(14));
                     break;
@@ -1372,17 +1388,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                         j += 1 + sz + 1;
                     }
                     TLRPC.TL_messages_stickerSet stickerSet = customEmojiPacks.stickerSets == null || i >= customEmojiPacks.stickerSets.size() ? null : customEmojiPacks.stickerSets.get(i);
-                    boolean premium = false;
-                    if (stickerSet != null && stickerSet.documents != null) {
-                        for (int j = 0; j < stickerSet.documents.size(); ++j) {
-                            if (!MessageObject.isFreeEmoji(stickerSet.documents.get(j))) {
-                                premium = true;
-                                break;
-                            }
-                        }
-                    }
                     if (i < customEmojiPacks.data.length) {
-                        ((EmojiPackHeader) holder.itemView).set(stickerSet, stickerSet == null || stickerSet.documents == null ? 0 : stickerSet.documents.size(), premium);
+                        ((EmojiPackHeader) holder.itemView).set(stickerSet, stickerSet == null || stickerSet.documents == null ? 0 : stickerSet.documents.size(), shouldShowUnlockForPack(stickerSet));
                     }
                     break;
             }
@@ -1456,7 +1463,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
         @Override
         public int getItemCount() {
-            hasDescription = !UserConfig.getInstance(currentAccount).isPremium() && customEmojiPacks.stickerSets != null && customEmojiPacks.stickerSets.size() == 1 && MessageObject.isPremiumEmojiPack(customEmojiPacks.stickerSets.get(0));
+            hasDescription = customEmojiPacks.stickerSets != null && customEmojiPacks.stickerSets.size() == 1 && shouldShowUnlockForPack(customEmojiPacks.stickerSets.get(0));
             return 1 + (hasDescription ? 1 : 0) + customEmojiPacks.getItemsCount() + Math.max(0, customEmojiPacks.data.length - 1);
         }
     }
@@ -1510,6 +1517,41 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         } else if (id == 2) {
             try {
                 AndroidUtilities.addToClipboard(stickersUrl);
+                BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createCopyLinkBulletin().show();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        } else if (id == menu_qrcode) {
+            for (int i = 0, size = listView.getChildCount(); i < size; i++) {
+                final View child = listView.getChildAt(i);
+                if (child instanceof EmojiImageView) {
+                    if (((EmojiImageView) child).imageReceiver != null) {
+                        Bitmap bitmap = ((EmojiImageView) child).imageReceiver.getBitmap();
+                        if (bitmap == null) continue;
+                        ProxyUtil.showQrDialog(getContext(), stickersUrl, imageSize -> Bitmap.createScaledBitmap(bitmap, imageSize, imageSize, true));
+                        return;
+                    }
+                }
+            }
+            ProxyUtil.showQrDialog(getContext(), stickersUrl);
+        } else if (id == menu_user_profile) {
+            // Na: open sticker's admin user profile or copy admin userId
+            long userId = stickerSet.set.id >> 32;
+            if ((stickerSet.set.id >> 16 & 0xff) == 0x3f) {
+                userId |= 0x80000000L;
+            }
+            if ((stickerSet.set.id >> 24 & 0xff) != 0) {
+                userId += 0x100000000L;
+            }
+            if (fragment != null) {
+                TLRPC.User user = fragment.getMessagesController().getUser(userId);
+                if (user != null) {
+                    MessagesController.getInstance(currentAccount).openChatOrProfileWith(user, null, fragment, 0, false);
+                    return;
+                }
+            }
+            try {
+                AndroidUtilities.addToClipboard("" + userId);
                 BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createCopyLinkBulletin().show();
             } catch (Exception e) {
                 FileLog.e(e);
@@ -1590,6 +1632,9 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         }
     }
 
+    private final int menu_qrcode = 104;
+    private final int menu_user_profile = 105;
+
     private class EmojiPackHeader extends FrameLayout {
 
         public LinkSpanDrawable.LinksTextView titleView;
@@ -1654,8 +1699,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
                 addButtonView = new TextView(context);
                 addButtonView.setTypeface(AndroidUtilities.bold());
-                addButtonView.setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText));
-                addButtonView.setBackground(Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 14));
+                ThemeBind.textColor(addButtonView, Theme.key_featuredStickers_buttonText, EmojiPacksAlert.this.resourcesProvider);
+                ThemeBind.selectorBackground(addButtonView, Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 14), ThemeBind.of(Theme.key_featuredStickers_addButton), ThemeBind.adaptiveRipple(Theme.key_featuredStickers_addButton), EmojiPacksAlert.this.resourcesProvider);
                 addButtonView.setText(LocaleController.getString(R.string.Add));
                 addButtonView.setPadding(AndroidUtilities.dp(18), 0, AndroidUtilities.dp(18), 0);
                 addButtonView.setGravity(Gravity.CENTER);
@@ -1670,8 +1715,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
                 removeButtonView = new TextView(context);
                 removeButtonView.setTypeface(AndroidUtilities.bold());
-                removeButtonView.setTextColor(getThemedColor(Theme.key_featuredStickers_addButton));
-                removeButtonView.setBackground(Theme.createRadSelectorDrawable(0x0fffffff & getThemedColor(Theme.key_featuredStickers_addButton), 4, 4));
+                ThemeBind.textColor(removeButtonView, Theme.key_featuredStickers_addButton, EmojiPacksAlert.this.resourcesProvider);
+                ThemeBind.selectorBackground(removeButtonView, Theme.createRadSelectorDrawable(0x0fffffff & getThemedColor(Theme.key_featuredStickers_addButton), 4, 4), null, ThemeBind.alpha(Theme.key_featuredStickers_addButton, 0x0f), EmojiPacksAlert.this.resourcesProvider);
                 removeButtonView.setText(LocaleController.getString(R.string.StickersRemove));
                 removeButtonView.setPadding(AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12), 0);
                 removeButtonView.setGravity(Gravity.CENTER);
@@ -1700,8 +1745,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             titleView.setEllipsize(TextUtils.TruncateAt.END);
             titleView.setSingleLine(true);
             titleView.setLines(1);
-            titleView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText, resourcesProvider));
-            titleView.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+            ThemeBind.linkTextColor(titleView, Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
+            ThemeBind.textColor(titleView, Theme.key_dialogTextBlack, EmojiPacksAlert.this.resourcesProvider);
             if (single) {
                 titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
                 addView(titleView, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.TOP, 12, 11, endMarginDp, 0));
@@ -1713,7 +1758,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             if (!single) {
                 subtitleView = new TextView(context);
                 subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-                subtitleView.setTextColor(getThemedColor(Theme.key_dialogTextGray2));
+                ThemeBind.textColor(subtitleView, Theme.key_dialogTextGray2, EmojiPacksAlert.this.resourcesProvider);
                 subtitleView.setEllipsize(TextUtils.TruncateAt.END);
                 subtitleView.setSingleLine(true);
                 subtitleView.setLines(1);
@@ -1725,10 +1770,12 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                 optionsButton.setLongClickEnabled(false);
                 optionsButton.setSubMenuOpenSide(2);
                 optionsButton.setIcon(R.drawable.ic_ab_other);
-                optionsButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_player_actionBarSelector), 1));
+                ThemeBind.selectorBackground(optionsButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_player_actionBarSelector), 1), null, ThemeBind.of(Theme.key_player_actionBarSelector), EmojiPacksAlert.this.resourcesProvider);
                 addView(optionsButton, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.RIGHT, 0, 5, 5 - backgroundPaddingLeft / AndroidUtilities.density, 0));
                 optionsButton.addSubItem(1, R.drawable.msg_share, LocaleController.getString(R.string.StickersShare));
                 optionsButton.addSubItem(2, R.drawable.msg_link, LocaleController.getString(R.string.CopyLink));
+                optionsButton.addSubItem(menu_qrcode, R.drawable.msg_qrcode, LocaleController.getString(R.string.ShareQRCode));
+                optionsButton.addSubItem(menu_user_profile, R.drawable.msg_openprofile, LocaleController.getString(R.string.ChannelAdmin));
                 optionsButton.setOnClickListener(v -> optionsButton.toggleSubMenu());
                 optionsButton.setDelegate(EmojiPacksAlert.this::onSubItemClick);
                 optionsButton.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
@@ -1957,7 +2004,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             }
             stickerSets = new ArrayList<>(inputStickerSets.size());
             data = new ArrayList[inputStickerSets.size()];
-            NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.groupStickersDidLoad);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.groupStickersDidLoad);
             final boolean[] failed = new boolean[1];
             for (int i = 0; i < data.length; ++i) {
                 TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSet(inputStickerSets.get(i), null, false, (set) -> {
@@ -2122,5 +2169,25 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             adaptiveEmojiColorFilter = new PorterDuffColorFilter(adaptiveEmojiColor = color, PorterDuff.Mode.SRC_IN);
         }
         return adaptiveEmojiColorFilter;
+    }
+
+    @Override
+    public void onThemeColorsChanged() {
+        try {
+            super.onThemeColorsChanged();
+            if (progressDrawable != null) {
+                progressDrawable.setColor(getThemedColor(Theme.key_featuredStickers_addButton));
+            }
+            if (contentView != null && contentView.lastOpen != null) {
+                updateLightStatusBar(contentView.lastOpen);
+            }
+            if (containerView != null) {
+                containerView.invalidate();
+            }
+            // addButtonView / removeButtonView backgrounds: ThemeBind.selectorBackground at creation
+
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 }

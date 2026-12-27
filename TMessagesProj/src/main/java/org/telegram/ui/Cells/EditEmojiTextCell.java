@@ -6,6 +6,8 @@ import static org.telegram.ui.Components.EditTextEmoji.STYLE_GIFT;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.Editable;
@@ -28,9 +30,11 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedColor;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedTextView;
@@ -42,10 +46,22 @@ import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.TextStyleSpan;
 import org.telegram.ui.Components.TypefaceSpan;
 
-public class EditEmojiTextCell extends FrameLayout {
+public class EditEmojiTextCell extends FrameLayout implements Theme.Colorable {
 
     private boolean ignoreEditText;
     public final EditTextEmoji editTextEmoji;
+    private Theme.ResourcesProvider cursorResourcesProvider;
+
+    @Override
+    public void updateColors() {
+        try {
+            if (editTextEmoji != null && editTextEmoji.getEditText() != null) {
+                editTextEmoji.getEditText().setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, cursorResourcesProvider));
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
     private int maxLength;
 
     private boolean showLimitWhenEmpty;
@@ -56,6 +72,9 @@ public class EditEmojiTextCell extends FrameLayout {
     private boolean focused;
 
     private boolean allowEntities = true;
+    private boolean allowEmojiSearch;
+
+    private ImageView iconImageView;
 
     final AnimatedColor limitColor;
     private int limitCount;
@@ -123,6 +142,11 @@ public class EditEmojiTextCell extends FrameLayout {
         return this;
     }
 
+    public EditEmojiTextCell setAllowEmojiSearch(boolean allow) {
+        allowEmojiSearch = allow;
+        return this;
+    }
+
     public EditEmojiTextCell(
         Context context,
         SizeNotifierFrameLayout parent,
@@ -187,6 +211,11 @@ public class EditEmojiTextCell extends FrameLayout {
             }
 
             @Override
+            protected boolean allowSearch() {
+                return allowEmojiSearch;
+            }
+
+            @Override
             public int emojiCacheType() {
                 return EditEmojiTextCell.this.emojiCacheType();
             }
@@ -202,8 +231,8 @@ public class EditEmojiTextCell extends FrameLayout {
         limitColor = new AnimatedColor(editTextEmoji);
         limit.setCallback(editTextEmoji);
         editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
-        editText.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText, resourceProvider));
-        editText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourceProvider));
+        ThemeBind.hintTextColor(editText, Theme.key_windowBackgroundWhiteHintText, resourceProvider);
+        ThemeBind.textColor(editText, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
         editText.setBackground(null);
         if (multiline) {
             editText.setMaxLines(5);
@@ -217,7 +246,8 @@ public class EditEmojiTextCell extends FrameLayout {
         editText.setInputType(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_CLASS_TEXT | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0) | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editText.setRawInputType(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editText.setHint(hint);
-        editText.setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourceProvider));
+        ThemeBind.cursorColor(editText, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
+        cursorResourcesProvider = resourceProvider;
         editText.setCursorSize(dp(19));
         editText.setCursorWidth(1.5f);
         editText.addTextChangedListener(new TextWatcher() {
@@ -269,6 +299,24 @@ public class EditEmojiTextCell extends FrameLayout {
         updateLimitText();
     }
 
+    public void setOnChangeIcon(Context context, OnClickListener onChangeIcon) {
+        editTextEmoji.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL, LocaleController.isRTL ? 19 : 40, 0, !LocaleController.isRTL ? 19 : 40, 0));
+        iconImageView = new ImageView(context);
+        iconImageView.setFocusable(true);
+        iconImageView.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_stickers_menuSelector)));
+        // Folder icons use small intrinsic bounds; fit them into the padded 48dp button.
+        iconImageView.setScaleType(ImageView.ScaleType.FIT_XY);
+        iconImageView.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
+        iconImageView.setOnClickListener(onChangeIcon);
+        iconImageView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.MULTIPLY));
+        iconImageView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(iconImageView, LayoutHelper.createFrame(48, 48, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, 12, 0, 8, 0));
+    }
+
+    public void setIcon(int icon, String name) {
+        iconImageView.setImageResource(icon);
+    }
+
     public void setText(CharSequence text) {
         ignoreEditText = true;
         editTextEmoji.setText(text);
@@ -313,6 +361,9 @@ public class EditEmojiTextCell extends FrameLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (iconImageView != null) {
+            iconImageView.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(48), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(48), MeasureSpec.EXACTLY));
+        }
         super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
     }
 }

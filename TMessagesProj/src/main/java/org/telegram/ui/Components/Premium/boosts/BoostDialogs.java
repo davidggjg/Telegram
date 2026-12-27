@@ -45,6 +45,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.BoostsActivity;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.Bulletin;
@@ -52,6 +53,7 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.EffectsTextView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.NumberPicker;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
@@ -59,6 +61,8 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class BoostDialogs {
     private final static long ONE_DAY = 1000 * 60 * 60 * 24;
@@ -91,7 +95,7 @@ public class BoostDialogs {
                     AndroidUtilities.replaceCharSequence("%1$s", subTitleWithLink, replaceTags("**" + formattedDate + "**"))
             ).show();
             try {
-                containerLayout.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                if (!NekoConfig.disableVibration.Bool()) containerLayout.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
             } catch (Exception ignore) {}
         } else {
             BoostDialogs.showToastError(containerLayout.getContext(), error);
@@ -310,7 +314,7 @@ public class BoostDialogs {
         });
         final NumberPicker.OnValueChangeListener onValueChangeListener = (picker, oldVal, newVal) -> {
             try {
-                container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                if (!NekoConfig.disableVibration.Bool()) container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
             } catch (Exception ignore) {}
             if (picker.getTag() != null && (picker.getTag().equals("DAY"))) {
                 if (picker.getValue() == picker.getMinValue()) {
@@ -626,8 +630,8 @@ public class BoostDialogs {
             bottomTextView.setTypeface(AndroidUtilities.bold());
             bottomTextView.setGravity(Gravity.CENTER);
             bottomTextView.setText(str);
-            bottomTextView.setTextColor(Theme.getColor(Theme.key_text_RedRegular, resourcesProvider));
-            bottomTextView.setBackground(Theme.createRoundRectDrawable(dp(10), dp(10), Theme.multAlpha(Theme.getColor(Theme.key_text_RedRegular, resourcesProvider), 0.1f)));
+            ThemeBind.textColor(bottomTextView, Theme.key_text_RedRegular, resourcesProvider);
+            ThemeBind.fillBackground(bottomTextView, Theme.createRoundRectDrawable(dp(10), dp(10), Theme.multAlpha(Theme.getColor(Theme.key_text_RedRegular, resourcesProvider), 0.1f)), ThemeBind.multAlpha(Theme.key_text_RedRegular, 0.1f), resourcesProvider);
             bottomTextView.setPadding(dp(12), dp(12), dp(12), dp(12));
             builder.addBottomView(bottomTextView);
             builder.setMessage(stringBuilder);
@@ -662,11 +666,11 @@ public class BoostDialogs {
             }
             EffectsTextView topTextView = new EffectsTextView(context);
             NotificationCenter.listenEmojiLoading(topTextView);
-            topTextView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+            ThemeBind.textColor(topTextView, Theme.key_dialogTextBlack, resourcesProvider);
             topTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             topTextView.setGravity(Gravity.CENTER);
             topTextView.setText(str);
-            topTextView.setBackground(Theme.createRoundRectDrawable(dp(8), dp(8), Theme.getColor(Theme.key_profile_actionPressedBackground, resourcesProvider)));
+            ThemeBind.fillBackground(topTextView, Theme.createRoundRectDrawable(dp(8), dp(8), Theme.getColor(Theme.key_profile_actionPressedBackground, resourcesProvider)), ThemeBind.of(Theme.key_profile_actionPressedBackground), resourcesProvider);
             topTextView.setPadding(dp(8), dp(8), dp(8), dp(9));
             builder.aboveMessageView(topTextView);
             applyDialogStyle(builder.show(), false);
@@ -845,7 +849,7 @@ public class BoostDialogs {
         builder.setMessage(AndroidUtilities.replaceTags(LocaleController.formatPluralString("BoostingGetMoreBoostByGiftingCount", BoostRepository.boostsPerSentGift(), chat.title)));
         builder.setNegativeButton(getString("GiftPremium", R.string.GiftPremium), (dialogInterface, i) -> {
             bottomSheet.dismiss();
-            UserSelectorBottomSheet.open();
+            GiftRecipientSheet.open();
         });
         builder.setPositiveButton(getString("Close", R.string.Close), (dialogInterface, i) -> {
 

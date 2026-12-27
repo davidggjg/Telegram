@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -23,18 +23,25 @@ public abstract class AyuMessageBase {
 
     public int editDate;
     public int views;
+    public int forwards;
 
     public int fwdFlags;
     public long fwdFromId;
     public String fwdName;
     public int fwdDate;
     public String fwdPostAuthor;
+    public String postAuthor;
 
     public int replyFlags;
     public int replyMessageId;
     public long replyPeerId;
     public int replyTopId;
     public boolean replyForumTopic;
+    public boolean replyQuote;
+    public String replyQuoteText;
+    public byte[] replyQuoteEntities; // TL serialized
+    public byte[] replyFromSerialized; // TL serialized MessageFwdHeader for quotes
+    public byte[] replySerialized; // TL serialized MessageReplyHeader；replyFlags 为 0 时的兜底
 
     public int entityCreateDate;
 
@@ -47,4 +54,6 @@ public abstract class AyuMessageBase {
     public byte[] thumbsSerialized; // for video/etc.; TL serialized
     public byte[] documentAttributesSerialized; // for video/voice/etc.; TL serialized
     public String mimeType;
+    public byte[] replyMarkupSerialized; // TL serialized TLRPC.ReplyMarkup for inline keyboards
+    public byte[] richMessageSerialized; // TL serialized TL_iv.RichMessage（Instant View 排版）
 }

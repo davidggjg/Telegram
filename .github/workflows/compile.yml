@@ -1,8 +1,8 @@
 name: Compile check
 
-# Fast feedback on every push: compiles all Java sources for the real release
-# variant. Deliberately does NOT build the NDK code or an APK, so a work in
-# progress push never produces something that looks installable.
+# Compiles all Java and Kotlin sources and resources of the real release
+# variant. It builds no native code and no APK, so it never produces something
+# that looks installable.
 on:
   push:
     branches:
@@ -19,19 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 13.1.1 moved two Java modules into submodules, and settings.gradle
-      # fails without them. Only these two are needed to compile Java; the jni
-      # submodules matter solely for the native build.
+      # settings.gradle fails without these two modules. The jni submodules
+      # matter only for the native build.
       - name: Fetch the Java submodules
         run: |
           git submodule update --init --depth 1 \
             TMessagesProj_Modules/media \
-            TMessagesProj/lib/jlatexmath
+            TMessagesProj_Modules/jlatexmath
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: gradle
 
       - name: Install SDK packages
@@ -39,7 +38,9 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           yes | "$ANDROID_SDK_ROOT"/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           "$ANDROID_SDK_ROOT"/cmdline-tools/latest/bin/sdkmanager \
-            "platforms;android-35" "build-tools;35.0.0"
+            "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Compile Java (no NDK, no APK)
-        run: ./gradlew :TMessagesProj_App:compileAfatReleaseJavaWithJavac --no-daemon --stacktrace
+      - name: Compile Java and Kotlin (no NDK, no APK)
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj:compileNormalReleaseJavaWithJavac --no-daemon --stacktrace

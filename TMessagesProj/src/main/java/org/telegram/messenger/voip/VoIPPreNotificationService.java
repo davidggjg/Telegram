@@ -230,7 +230,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             PendingIntent.getActivity(
                 context,
                 0,
-                new Intent(context, LaunchActivity.class).setAction("voip_answer"),
+                new Intent(context, LaunchActivity.class).setAction("voip_answer").putExtra(LaunchActivity.EXTRA_VOIP_ANSWER_TOKEN, LaunchActivity.VOIP_ANSWER_TOKEN),
                 PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
             );
 
@@ -358,7 +358,11 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
                                     .setUsage(VibrationAttributes.USAGE_RINGTONE) // required for background apps
                                     .build());
                     } else {
-                        vibrator.vibrate(pattern, 0);
+                        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .build();
+                        vibrator.vibrate(pattern, 0, audioAttributes);
                     }
                 }
             }

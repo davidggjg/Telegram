@@ -30,6 +30,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.radolyn.ayugram.utils.AyuFileLocation;
+import xyz.nextalone.nagram.NaConfig;
+
 public class FileLoader extends BaseController {
 
     private static final int PRIORITY_STREAM = 4;
@@ -119,7 +122,7 @@ public class FileLoader extends BaseController {
         }
     }
 
-    public DispatchQueue getFileLoaderQueue() {
+    public DispatchQueue2 getFileLoaderQueue() {
         return fileLoaderQueue;
     }
 
@@ -203,7 +206,7 @@ public class FileLoader extends BaseController {
 
     public final static int PRELOAD_CACHE_TYPE = 11;
 
-    private volatile static DispatchQueue fileLoaderQueue = new DispatchQueue("fileUploadQueue");
+    private volatile static DispatchQueue2 fileLoaderQueue = new DispatchQueue2("fileUploadQueue");
     private final FilePathDatabase filePathDatabase;
 
     private final LinkedList<FileUploadOperation> uploadOperationQueue = new LinkedList<>();
@@ -431,18 +434,13 @@ public class FileLoader extends BaseController {
             } else {
                 uploadOperationPaths.put(location, operation);
             }
+            com.vortexgram.TransferService.poke();
             if (forceSmallFile) {
                 operation.setForceSmallFile();
-            }
-            // VortexGram: hold a foreground service for the transfer, so leaving
-            // the app does not freeze the process and fail the upload.
-            if (com.radolyn.ayugram.AyuConfig.backgroundTransfers) {
-                com.radolyn.ayugram.services.VortexTransferService.onUploadStarted(location);
             }
             operation.setDelegate(new FileUploadOperation.FileUploadOperationDelegate() {
                 @Override
                 public void didFinishUploadingFile(final FileUploadOperation operation, final TLRPC.InputFile inputFile, final TLRPC.InputEncryptedFile inputEncryptedFile, final byte[] key, final byte[] iv) {
-                    com.radolyn.ayugram.services.VortexTransferService.onUploadFinished(location);
                     fileLoaderQueue.postRunnable(() -> {
                         if (encrypted) {
                             uploadOperationPathsEnc.remove(location);
@@ -476,7 +474,6 @@ public class FileLoader extends BaseController {
 
                 @Override
                 public void didFailedUploadingFile(final FileUploadOperation operation) {
-                    com.radolyn.ayugram.services.VortexTransferService.onUploadFinished(location);
                     fileLoaderQueue.postRunnable(() -> {
                         if (encrypted) {
                             uploadOperationPathsEnc.remove(location);
@@ -619,9 +616,6 @@ public class FileLoader extends BaseController {
         }
         fileLoaderQueue.postRunnable(() -> {
             FileLoadOperation operation = loadOperationPaths.remove(fileName);
-            // VortexGram: a cancelled download must leave the foreground service
-            // too, or its notification keeps counting files forever.
-            com.radolyn.ayugram.services.VortexTransferService.onDownloadFinished(fileName);
             if (operation != null) {
                 FileLoaderPriorityQueue queue = operation.getQueue();
                 queue.cancel(operation);
@@ -645,7 +639,6 @@ public class FileLoader extends BaseController {
         }
         fileLoaderQueue.postRunnable(() -> {
             FileLoadOperation operation2 = loadOperationPaths.remove(fileName);
-            com.radolyn.ayugram.services.VortexTransferService.onDownloadFinished(fileName);
             if (operation2 != null) {
                 operation2.getQueue().cancel(operation2);
             }
@@ -701,7 +694,6 @@ public class FileLoader extends BaseController {
             }
             fileLoaderQueue.postRunnable(() -> {
                 FileLoadOperation operation = loadOperationPaths.remove(fileName);
-                com.radolyn.ayugram.services.VortexTransferService.onDownloadFinished(fileName);
                 if (operation != null) {
                     FileLoaderPriorityQueue queue = operation.getQueue();
                     queue.cancel(operation);
@@ -751,6 +743,16 @@ public class FileLoader extends BaseController {
             return true;
         }
         return false;
+    }
+
+    /** VortexGram: adds the running downloads and uploads; thumbnails and avatars only when {@code all}. */
+    public void countTransfers(int[] result, boolean all) {
+        for (FileLoadOperation operation : loadOperationPaths.values()) {
+            if (!operation.isPreloadVideoOperation() && (all || operation.totalBytesCount >= 512 * 1024)) {
+                result[0]++;
+            }
+        }
+        result[1] += uploadOperationPaths.size() + uploadOperationPathsEnc.size();
     }
 
     public boolean isLoadingFile(final String fileName) {
@@ -1079,11 +1081,7 @@ public class FileLoader extends BaseController {
         operation.setDelegate(fileLoadOperationDelegate);
 
         loadOperationPaths.put(finalFileName, operation);
-        // VortexGram: same for downloads - a large file must survive the app
-        // going to the background.
-        if (com.radolyn.ayugram.AyuConfig.backgroundTransfers) {
-            com.radolyn.ayugram.services.VortexTransferService.onDownloadStarted(finalFileName);
-        }
+        com.vortexgram.TransferService.poke();
         operation.setPriority(priority);
         if (stream == null) {
             stream = FileStreamLoadOperation.allStreams.get(documentId);
@@ -1121,12 +1119,16 @@ public class FileLoader extends BaseController {
         if (metadata != null) {
             int flag;
             long dialogId = metadata.dialogId;
-            if (getMessagesController().isPeerNoForwards(dialogId) || DialogObject.isEncryptedDialog(dialogId)) {
+            /*if (getMessagesController().isPeerNoForwards(dialogId) || DialogObject.isEncryptedDialog(dialogId)) {
                 return false;
-            }
+            }*/
             if (parentObject instanceof MessageObject) {
                 messageObject = (MessageObject) parentObject;
-                if (messageObject.messageOwner.noforwards) {
+                if (messageObject.isRoundVideo() || messageObject.isVoice() || messageObject.isAnyKindOfSticker() || messageObject.messageOwner.noforwards) {
+                    return false;
+                }
+            } else {
+                if (metadata.messageType == MessageObject.TYPE_ROUND_VIDEO || metadata.messageType == MessageObject.TYPE_STICKER || metadata.messageType == MessageObject.TYPE_VOICE) {
                     return false;
                 }
             }
@@ -1230,7 +1232,6 @@ public class FileLoader extends BaseController {
         fileLoaderQueue.postRunnable(() -> {
             if (queue.remove(operation)) {
                 loadOperationPaths.remove(operation.getFileName());
-                com.radolyn.ayugram.services.VortexTransferService.onDownloadFinished(operation.getFileName());
                 queue.checkLoadingOperations(operation.isStory);
             }
         }, delay);
@@ -1300,9 +1301,9 @@ public class FileLoader extends BaseController {
             return new File("");
         }
         if (message instanceof TLRPC.TL_messageService) {
-            if (message.action.photo != null) {
+            if (message.action != null && message.action.photo != null) {
                 ArrayList<TLRPC.PhotoSize> sizes = message.action.photo.sizes;
-                if (sizes.size() > 0) {
+                if (sizes != null && !sizes.isEmpty()) {
                     TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize());
                     if (sizeFull != null) {
                         return getPathToAttach(sizeFull, null, forceCache, useFileDatabaseQueue);
@@ -1313,22 +1314,26 @@ public class FileLoader extends BaseController {
             if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaDocument) {
                 return getPathToAttach(MessageObject.getMedia(message).document, null, forceCache || MessageObject.getMedia(message).ttl_seconds != 0, useFileDatabaseQueue);
             } else if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaPhoto) {
-                ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).photo.sizes;
-                if (sizes.size() > 0) {
-                    TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
-                    if (sizeFull != null) {
-                        return getPathToAttach(sizeFull, null, forceCache || MessageObject.getMedia(message).ttl_seconds != 0, useFileDatabaseQueue);
+                if (MessageObject.getMedia(message).photo != null) {
+                    ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).photo.sizes;
+                    if (sizes != null && !sizes.isEmpty()) {
+                        TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
+                        if (sizeFull != null) {
+                            return getPathToAttach(sizeFull, null, forceCache || MessageObject.getMedia(message).ttl_seconds != 0, useFileDatabaseQueue);
+                        }
                     }
                 }
             } else if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaWebPage) {
-                if (MessageObject.getMedia(message).webpage.document != null) {
-                    return getPathToAttach(MessageObject.getMedia(message).webpage.document, null, forceCache, useFileDatabaseQueue);
-                } else if (MessageObject.getMedia(message).webpage.photo != null) {
-                    ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).webpage.photo.sizes;
-                    if (sizes.size() > 0) {
-                        TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize());
-                        if (sizeFull != null) {
-                            return getPathToAttach(sizeFull, null, forceCache, useFileDatabaseQueue);
+                if (MessageObject.getMedia(message).webpage != null) {
+                    if (MessageObject.getMedia(message).webpage.document != null) {
+                        return getPathToAttach(MessageObject.getMedia(message).webpage.document, null, forceCache, useFileDatabaseQueue);
+                    } else if (MessageObject.getMedia(message).webpage.photo != null) {
+                        ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).webpage.photo.sizes;
+                        if (sizes != null && !sizes.isEmpty()) {
+                            TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize());
+                            if (sizeFull != null) {
+                                return getPathToAttach(sizeFull, null, forceCache, useFileDatabaseQueue);
+                            }
                         }
                     }
                 }
@@ -1441,6 +1446,21 @@ public class FileLoader extends BaseController {
                 dir = getDirectory(MEDIA_DIR_CACHE);
             }
         }
+
+        // --- AyuGram hook
+        if (attach instanceof TLRPC.PhotoSize photoSize) {
+            if (photoSize.location instanceof AyuFileLocation) {
+                return new File(((AyuFileLocation) photoSize.location).path);
+            }
+        } else if (attach instanceof TLRPC.TL_videoSize videoSize) {
+            if (videoSize.location instanceof AyuFileLocation) {
+                return new File(((AyuFileLocation) videoSize.location).path);
+            }
+        } else if (attach instanceof AyuFileLocation ayuFileLocation) {
+            return new File(ayuFileLocation.path);
+        }
+        // --- AyuGram hook
+
         if (dir == null) {
             return new File("");
         }
@@ -1524,6 +1544,9 @@ public class FileLoader extends BaseController {
     public static TLRPC.VideoSize getClosestVideoSizeWithSize(ArrayList<TLRPC.VideoSize> sizes, int side, boolean byMinSide, boolean ignoreStripped) {
         if (sizes == null || sizes.isEmpty()) {
             return null;
+        }
+        if (side > 160) {
+            side = 1080;
         }
         int lastSide = 0;
         TLRPC.VideoSize closestObject = null;
@@ -1739,6 +1762,10 @@ public class FileLoader extends BaseController {
     }
 
     public void deleteFiles(final ArrayList<File> files, final int type) {
+        // keep burned media files (and their .enc/.key counterparts) on disk when deleted-message saving is on
+        if (NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool()) {
+            return;
+        }
         if (files == null || files.isEmpty()) {
             return;
         }

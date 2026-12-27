@@ -41,6 +41,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import tw.nekomimi.nekogram.NekoConfig;
+
 public abstract class BaseChartView<T extends ChartData, L extends LineViewData> extends View implements ChartPickerDelegate.Listener {
 
     public SharedUiComponents sharedUiComponents;
@@ -1095,6 +1097,7 @@ public abstract class BaseChartView<T extends ChartData, L extends LineViewData>
     }
 
     protected void runSmoothHaptic() {
+        if (NekoConfig.disableVibration.Bool()) return;
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             final Vibrator vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
             if (vibrationEffect == null) {
@@ -1514,7 +1517,7 @@ public abstract class BaseChartView<T extends ChartData, L extends LineViewData>
         selectionA = 1f;
         moveLegend(chartFullWidth * (pickerDelegate.pickerStart) - HORIZONTAL_PADDING);
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         } catch (Exception ignored) {}
     }
 
@@ -1633,7 +1636,10 @@ public abstract class BaseChartView<T extends ChartData, L extends LineViewData>
         int k = 0;
         private boolean invalidate = true;
 
+        private int pickerMaskColor;
+
         Bitmap getPickerMaskBitmap(int h, int w) {
+            final int maskColor = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
             if (h + w << 10 != k || invalidate) {
                 invalidate = false;
                 k = h + w << 10;
@@ -1641,7 +1647,11 @@ public abstract class BaseChartView<T extends ChartData, L extends LineViewData>
                 canvas = new Canvas(pickerRoundBitmap);
 
                 rectF.set(0, 0, w, h);
-                canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                canvas.drawColor(pickerMaskColor = maskColor);
+                canvas.drawRoundRect(rectF, AndroidUtilities.dp(6), AndroidUtilities.dp(6), xRefP);
+            } else if (maskColor != pickerMaskColor && canvas != null && pickerRoundBitmap != null) {
+                pickerMaskColor = maskColor;
+                canvas.drawColor(maskColor, PorterDuff.Mode.SRC);
                 canvas.drawRoundRect(rectF, AndroidUtilities.dp(6), AndroidUtilities.dp(6), xRefP);
             }
 

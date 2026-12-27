@@ -77,11 +77,14 @@ import org.telegram.ui.Components.RoundStatusDrawable;
 import org.telegram.ui.Components.SendingFileDrawable;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.StatusDrawable;
 import org.telegram.ui.Components.TypingDotsDrawable;
 
 import java.io.File;
 import java.util.ArrayList;
+
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class PopupNotificationActivity extends Activity implements NotificationCenter.NotificationCenterDelegate {
 
@@ -166,14 +169,14 @@ public class PopupNotificationActivity extends Activity implements NotificationC
 
         AndroidUtilities.fillStatusBarHeight(this, false);
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            NotificationCenter.getInstance(a).addObserver(this, NotificationCenter.appDidLogout);
-            NotificationCenter.getInstance(a).addObserver(this, NotificationCenter.updateInterfaces);
-            NotificationCenter.getInstance(a).addObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
-            NotificationCenter.getInstance(a).addObserver(this, NotificationCenter.messagePlayingDidReset);
-            NotificationCenter.getInstance(a).addObserver(this, NotificationCenter.contactsDidLoad);
+            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.appDidLogout);
+            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.updateInterfaces);
+            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
+            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.messagePlayingDidReset);
+            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.contactsDidLoad);
         }
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pushMessagesUpdated);
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.emojiLoaded);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pushMessagesUpdated);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
         classGuid = ConnectionsManager.generateClassGuid();
 
         statusDrawables[0] = new TypingDotsDrawable(false);
@@ -306,7 +309,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                 }
             }
         };
-        popupContainer.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        ThemeBind.backgroundColor(popupContainer, Theme.key_windowBackgroundWhite);
         relativeLayout.addView(popupContainer, LayoutHelper.createRelative(LayoutHelper.MATCH_PARENT, 240, 12, 0, 12, 0, RelativeLayout.CENTER_IN_PARENT));
 
         if (chatActivityEnterView != null) {
@@ -448,8 +451,9 @@ public class PopupNotificationActivity extends Activity implements NotificationC
         actionBar = new ActionBar(this);
         actionBar.setOccupyStatusBar(false);
         actionBar.setBackButtonImage(R.drawable.ic_close_white);
-        actionBar.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefault));
-        actionBar.setItemsBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSelector), false);
+        ThemeBind.backgroundColor(actionBar, Theme.key_actionBarDefault);
+        ThemeBind.actionBarItemsBackgroundColor(actionBar, Theme.key_actionBarDefaultSelector, false);
+        ThemeBind.actionBarItemsColor(actionBar, Theme.key_actionBarDefaultIcon, false);
         popupContainer.addView(actionBar);
         ViewGroup.LayoutParams layoutParams = actionBar.getLayoutParams();
         layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -458,7 +462,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
         ActionBarMenu menu = actionBar.createMenu();
         ActionBarMenuItem view = menu.addItemWithWidth(2, 0, AndroidUtilities.dp(56));
         countText = new TextView(this);
-        countText.setTextColor(Theme.getColor(Theme.key_actionBarDefaultSubtitle));
+        ThemeBind.textColor(countText, Theme.key_actionBarDefaultSubtitle);
         countText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         countText.setGravity(Gravity.CENTER);
         view.addView(countText, LayoutHelper.createFrame(56, LayoutHelper.MATCH_PARENT));
@@ -475,7 +479,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
         avatarContainer.setLayoutParams(layoutParams2);
 
         avatarImageView = new BackupImageView(this);
-        avatarImageView.setRoundRadius(AndroidUtilities.dp(21));
+        avatarImageView.setRoundRadius(org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadius(42.0f));
         avatarContainer.addView(avatarImageView);
         layoutParams2 = (FrameLayout.LayoutParams) avatarImageView.getLayoutParams();
         layoutParams2.width = AndroidUtilities.dp(42);
@@ -484,7 +488,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
         avatarImageView.setLayoutParams(layoutParams2);
 
         nameTextView = new TextView(this);
-        nameTextView.setTextColor(Theme.getColor(Theme.key_actionBarDefaultTitle));
+        ThemeBind.textColor(nameTextView, Theme.key_actionBarDefaultTitle);
         nameTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         nameTextView.setLines(1);
         nameTextView.setMaxLines(1);
@@ -502,7 +506,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
         nameTextView.setLayoutParams(layoutParams2);
 
         onlineTextView = new TextView(this);
-        onlineTextView.setTextColor(Theme.getColor(Theme.key_actionBarDefaultSubtitle));
+        ThemeBind.textColor(onlineTextView, Theme.key_actionBarDefaultSubtitle);
         onlineTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         onlineTextView.setLines(1);
         onlineTextView.setMaxLines(1);
@@ -561,7 +565,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                 return;
             }
             AlertDialog.Builder builder = new AlertDialog.Builder(this);
-            builder.setTitle(LocaleController.getString(R.string.AppName));
+            builder.setTitle(LocaleController.getString(R.string.NagramX));
             builder.setMessage(LocaleController.getString(R.string.PermissionNoAudioWithHint));
             builder.setNegativeButton(LocaleController.getString(R.string.PermissionOpenSettings), (dialog, which) -> {
                 try {
@@ -815,7 +819,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                         if (view == null) {
                             view = new LinearLayout(this);
                             view.setOrientation(LinearLayout.HORIZONTAL);
-                            view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                            ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite);
                             view.setWeightSum(100);
                             view.setTag("b");
                             view.setOnTouchListener((v, event) -> true);
@@ -823,7 +827,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
 
                         TextView textView = new TextView(this);
                         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                        textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+                        ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlueText);
                         textView.setTypeface(AndroidUtilities.bold());
                         textView.setText(button.text.toUpperCase());
                         textView.setTag(button);
@@ -889,7 +893,7 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                 frameLayout.addView(backupImageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
                 TextView textView = new TextView(this);
-                textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTag(312);
@@ -945,10 +949,11 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                 double lat = geoPoint.lat;
                 double lon = geoPoint._long;
 
-                if (MessagesController.getInstance(messageObject.currentAccount).mapProvider == 2) {
+                if (NekoConfig.mapPreviewProvider.Int() == 0) {
                     imageView.setImage(ImageLocation.getForWebFile(WebFile.createWithGeoPoint(geoPoint, 100, 100, 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)))), null, null, null, messageObject);
+                } else if (NekoConfig.mapPreviewProvider.Int() == 3) {
                 } else {
-                    String currentUrl = AndroidUtilities.formapMapUrl(messageObject.currentAccount, lat, lon, 100, 100, true, 15, -1);
+                    String currentUrl = AndroidUtilities.formapMapUrl(0, lat, lon, 100, 100, true, 15, -1);
                     imageView.setImage(currentUrl, null, null);
                 }
             }
@@ -1002,8 +1007,8 @@ public class PopupNotificationActivity extends Activity implements NotificationC
                 TextView textView = new TextView(this);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
                 textView.setTag(301);
-                textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-                textView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText);
+                ThemeBind.linkTextColor(textView, Theme.key_windowBackgroundWhiteBlackText);
                 textView.setGravity(Gravity.CENTER);
                 linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 

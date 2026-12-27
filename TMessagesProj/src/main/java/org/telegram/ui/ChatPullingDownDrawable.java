@@ -23,6 +23,7 @@ import android.view.View;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
@@ -30,6 +31,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
@@ -43,6 +45,8 @@ import org.telegram.ui.Components.LetterDrawable;
 import org.telegram.ui.Components.StaticLayoutEx;
 
 import java.util.ArrayList;
+
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class ChatPullingDownDrawable implements NotificationCenter.NotificationCenterDelegate {
 
@@ -202,6 +206,8 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
                 }
                 animatedEmojiDrawable = null;
                 forumIcon = ForumUtilities.createGeneralTopicDrawable(fragmentView.getContext(), 1f, getThemedColor(Theme.key_chat_inMenu), false, true);
+                generalTopicDrawable = forumIcon instanceof ForumUtilities.GeneralTopicDrawable ? (ForumUtilities.GeneralTopicDrawable) forumIcon : null;
+                generalTopicColor = getThemedColor(Theme.key_chat_inMenu);
                 imageReceiver.setImageBitmap(forumIcon);
             } else if (topic.icon_emoji_id != 0) {
                 if (animatedEmojiDrawable == null || animatedEmojiDrawable.getDocumentId() != topic.icon_emoji_id) {
@@ -209,7 +215,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
                         animatedEmojiDrawable.removeView(parentView);
                     }
                     animatedEmojiDrawable = new AnimatedEmojiDrawable(AnimatedEmojiDrawable.CACHE_TYPE_FORUM_TOPIC_PULL_DOWN, currentAccount, topic.icon_emoji_id);
-                    animatedEmojiDrawable.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chat_serviceText), PorterDuff.Mode.SRC_IN));
+                    animatedEmojiDrawable.setColorFilter(new PorterDuffColorFilter(animatedEmojiColor = getThemedColor(Theme.key_chat_serviceText), PorterDuff.Mode.SRC_IN));
                 }
                 if (animatedEmojiDrawable != null && parentView != null) {
                     animatedEmojiDrawable.addView(parentView);
@@ -284,7 +290,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             float cx = lastWidth / 2f;
             float cy = AndroidUtilities.dp(12) + circleRadius;
             imageReceiver.setImageCoords(cx - AndroidUtilities.dp(40) / 2f, cy - AndroidUtilities.dp(40) / 2f, AndroidUtilities.dp(40), AndroidUtilities.dp(40));
-            imageReceiver.setRoundRadius((int) (AndroidUtilities.dp(40) / 2f));
+            imageReceiver.setRoundRadius(org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadius(40.0f));
 
             counterDrawable.setSize(AndroidUtilities.dp(28), AndroidUtilities.dp(100));
             if (isTopic) {
@@ -292,6 +298,31 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             }
         }
 
+    }
+
+    private ForumUtilities.GeneralTopicDrawable generalTopicDrawable;
+    private int generalTopicColor, animatedEmojiColor;
+
+    // topic icons colored once on creation: follow theme changes (only a new color filter / color when the color changed)
+    private void updateTopicIconColors() {
+        try {
+            if (generalTopicDrawable != null && nextTopic != null && nextTopic.id == 1) {
+                final int color = getThemedColor(Theme.key_chat_inMenu);
+                if (color != generalTopicColor) {
+                    generalTopicColor = color;
+                    generalTopicDrawable.setColor(color);
+                }
+            }
+            if (animatedEmojiDrawable != null) {
+                final int color = getThemedColor(Theme.key_chat_serviceText);
+                if (color != animatedEmojiColor) {
+                    animatedEmojiColor = color;
+                    animatedEmojiDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     public void draw(Canvas canvas, View parent, float progress, float alpha) {
@@ -313,8 +344,10 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         }
         Theme.applyServiceShaderMatrix(lastWidth, parent.getMeasuredHeight(), 0, parent.getMeasuredHeight() - offset);
 
-        textPaint.setColor(getThemedColor(Theme.key_chat_serviceText));
-        arrowPaint.setColor(getThemedColor(Theme.key_chat_serviceText));
+        updateTopicIconColors();
+        final int textColor = getThemedColor(Theme.isCompactMode(resourcesProvider) ? Theme.key_chat_compact_pullingDownText : Theme.key_chat_serviceText);
+        textPaint.setColor(textColor);
+        arrowPaint.setColor(textColor);
         textPaint2.setColor(getThemedColor(Theme.key_chat_messagePanelHint));
 
         oldAlpha = getThemedPaint(Theme.key_paint_chatActionBackground).getAlpha();
@@ -329,7 +362,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             long time = System.currentTimeMillis();
             if (time - lastHapticTime > 100) {
                 try {
-                    parent.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    if (!NekoConfig.disableVibration.Bool()) parent.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignored) {}
                 lastHapticTime = time;
             }
@@ -396,9 +429,9 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             float y = AndroidUtilities.dp(20) * (1f - swipeToReleaseProgress) - AndroidUtilities.dp(36) * swipeToReleaseProgress + bounceOffset;
             AndroidUtilities.rectTmp.set((lastWidth - chatNameWidth) / 2f, y, lastWidth - (lastWidth - chatNameWidth) / 2f, y + chatNameLayout.getHeight());
             AndroidUtilities.rectTmp.inset(-AndroidUtilities.dp(8), -AndroidUtilities.dp(4));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(15), AndroidUtilities.dp(15), getThemedPaint(Theme.key_paint_chatActionBackground));
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), getThemedPaint(Theme.key_paint_chatActionBackground));
             if (hasGradientService()) {
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(15), AndroidUtilities.dp(15), Theme.chat_actionBackgroundGradientDarkenPaint);
+                canvas.drawRoundRect(AndroidUtilities.rectTmp, org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), Theme.chat_actionBackgroundGradientDarkenPaint);
             }
 
             canvas.save();
@@ -416,7 +449,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
                 finalImageReceiver = imageReceiver;
             }
             finalImageReceiver.setAlpha(alpha);
-            finalImageReceiver.setRoundRadius((int) (size / 2f));
+            finalImageReceiver.setRoundRadius(org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(size));
             finalImageReceiver.setImageCoords(cx - size / 2f, top, size, size);
             if (isTopic && finalImageReceiver.getDrawable() != null && finalImageReceiver.getDrawable() instanceof CombinedDrawable && ((CombinedDrawable) finalImageReceiver.getDrawable()).getIcon() instanceof LetterDrawable) {
                 ((LetterDrawable) ((CombinedDrawable) finalImageReceiver.getDrawable()).getIcon()).scale = progress;
@@ -507,12 +540,12 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         } else {
             int oldAlpha1 = getThemedPaint(Theme.key_paint_chatActionBackground).getAlpha();
             getThemedPaint(Theme.key_paint_chatActionBackground).setAlpha((int) (oldAlpha1 * alpha));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, circleRadius, circleRadius, getThemedPaint(Theme.key_paint_chatActionBackground));
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), getThemedPaint(Theme.key_paint_chatActionBackground));
             getThemedPaint(Theme.key_paint_chatActionBackground).setAlpha(oldAlpha1);
             if (hasGradientService()) {
                 int oldAlpha2 = Theme.chat_actionBackgroundGradientDarkenPaint.getAlpha();
                 Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha((int) (oldAlpha2 * alpha));
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, circleRadius, circleRadius, Theme.chat_actionBackgroundGradientDarkenPaint);
+                canvas.drawRoundRect(AndroidUtilities.rectTmp, org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(AndroidUtilities.rectTmp.width()), Theme.chat_actionBackgroundGradientDarkenPaint);
                 Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha(oldAlpha2);
             }
         }
@@ -615,7 +648,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         if (animatedEmojiDrawable != null && parentView != null) {
             animatedEmojiDrawable.addView(parentView);
         }
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.updateInterfaces);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
     }
 
     public void onDetach() {

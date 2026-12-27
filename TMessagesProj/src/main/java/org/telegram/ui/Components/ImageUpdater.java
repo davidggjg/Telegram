@@ -16,6 +16,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.PorterDuff;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
@@ -40,6 +41,8 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
@@ -51,6 +54,7 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BasePermissionsActivity;
 import org.telegram.ui.LaunchActivity;
@@ -58,17 +62,22 @@ import org.telegram.ui.PhotoAlbumPickerActivity;
 import org.telegram.ui.PhotoCropActivity;
 import org.telegram.ui.PhotoPickerActivity;
 import org.telegram.ui.PhotoViewer;
+import org.telegram.ui.ProfileActivity;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 
+import kotlin.Unit;
+import tw.nekomimi.nekogram.ui.BottomBuilder;
+
 public class ImageUpdater implements NotificationCenter.NotificationCenterDelegate, PhotoCropActivity.PhotoEditActivityDelegate {
     private final static int ID_TAKE_PHOTO = 0,
-            ID_UPLOAD_FROM_GALLERY = 1,
             ID_SEARCH_WEB = 2,
             ID_REMOVE_PHOTO = 3,
-            ID_RECORD_VIDEO = 4;
+            ID_RECORD_VIDEO = 4,
+            ID_OPEN_AVATAR = 5,
+            ID_OPEN_ATTACH = 6;
 
     public final static int FOR_TYPE_USER = 0;
     public final static int FOR_TYPE_CHANNEL = 1;
@@ -93,7 +102,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     private File picturePath = null;
     private String finalPath;
     private boolean clearAfterUpdate;
-    private boolean useAttachMenu = true;
+    private boolean useAttachMenu;
     private boolean openWithFrontfaceCamera;
     private boolean supportEmojiMarkup;
 
@@ -254,6 +263,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         if (parentFragment == null || parentFragment.getParentActivity() == null) {
             return;
         }
+
         canceled = false;
         this.type = type;
         if (useAttachMenu) {
@@ -274,19 +284,25 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         ArrayList<Integer> icons = new ArrayList<>();
         ArrayList<Integer> ids = new ArrayList<>();
 
+        if (hasAvatar && parentFragment instanceof ProfileActivity) {
+            items.add(LocaleController.getString(R.string.Open));
+            icons.add(R.drawable.msg_view_file);
+            ids.add(ID_OPEN_AVATAR);
+        }
+
+        items.add(LocaleController.getString(R.string.ChooseFromGallery));
+        icons.add(R.drawable.msg_photos);
+        ids.add(ID_OPEN_ATTACH);
+
         items.add(LocaleController.getString(R.string.ChooseTakePhoto));
         icons.add(R.drawable.msg_camera);
         ids.add(ID_TAKE_PHOTO);
 
         if (canSelectVideo) {
             items.add(LocaleController.getString(R.string.ChooseRecordVideo));
-            icons.add(R.drawable.msg_video);
+            icons.add(R.drawable.msg_videocall);
             ids.add(ID_RECORD_VIDEO);
         }
-
-        items.add(LocaleController.getString(R.string.ChooseFromGallery));
-        icons.add(R.drawable.msg_photos);
-        ids.add(ID_UPLOAD_FROM_GALLERY);
 
         if (searchAvailable) {
             items.add(LocaleController.getString(R.string.ChooseFromSearch));
@@ -307,11 +323,21 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         builder.setItems(items.toArray(new CharSequence[0]), iconsRes, (dialogInterface, i) -> {
             int id = ids.get(i);
             switch (id) {
+                case ID_OPEN_ATTACH:
+                    openAttachMenu(onDismiss);
+                    break;
+                case ID_OPEN_AVATAR:
+                    TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+                    if (user != null && user.photo != null && user.photo.photo_big != null) {
+                        PhotoViewer.getInstance().setParentActivity(parentFragment.getParentActivity());
+                        if (user.photo.dc_id != 0) {
+                            user.photo.photo_big.dc_id = user.photo.dc_id;
+                        }
+                        PhotoViewer.getInstance().openPhoto(user.photo.photo_big, ((ProfileActivity) parentFragment).provider);
+                    }
+                    break;
                 case ID_TAKE_PHOTO:
                     openCamera();
-                    break;
-                case ID_UPLOAD_FROM_GALLERY:
-                    openGallery();
                     break;
                 case ID_SEARCH_WEB:
                     openSearch();
@@ -329,6 +355,14 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         parentFragment.showDialog(sheet);
         if (hasAvatar) {
             sheet.setItemColor(items.size() - 1, Theme.getColor(Theme.key_text_RedBold), Theme.getColor(Theme.key_text_RedRegular));
+            final int index = items.size() - 1;
+            if (index >= 0 && index < sheet.getItemViews().size()) {
+                final BottomSheet.BottomSheetCell cell = sheet.getItemViews().get(index);
+                if (cell != null && cell.getTextView() != null && cell.getImageView() != null) {
+                    ThemeBind.textColor(cell.getTextView(), Theme.key_text_RedBold);
+                    ThemeBind.colorFilter(cell.getImageView(), Theme.key_text_RedRegular, PorterDuff.Mode.MULTIPLY);
+                }
+            }
         }
     }
 
@@ -868,7 +902,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             uploadingImage = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + bigPhoto.location.volume_id + "_" + bigPhoto.location.local_id + ".jpg";
             if (uploadAfterSelect) {
                 if (avatarObject != null && avatarObject.videoEditedInfo != null) {
-                    if (supportEmojiMarkup && !MessagesController.getInstance(currentAccount).uploadMarkupVideo) {
+                    if (supportEmojiMarkup && !MessagesController.getInstance(currentAccount).config.uploadMarkupVideo.get()) {
                         if (delegate != null) {
                             delegate.didStartUpload(fromAvatarConstructor, true);
                         }

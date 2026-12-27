@@ -82,6 +82,7 @@ public class QRCodeBottomSheet extends BottomSheet {
         FrameLayout frameLayout = new FrameLayout(context) {
 
             float lastX;
+
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -95,7 +96,7 @@ public class QRCodeBottomSheet extends BottomSheet {
         };
         frameLayout.addView(imageView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         frameLayout.addView(iconImage, LayoutHelper.createFrame(60, 60, Gravity.CENTER));
-        linearLayout.addView(frameLayout, LayoutHelper.createLinear(220, 220, Gravity.CENTER_HORIZONTAL, 30, 0,30 ,0));
+        linearLayout.addView(frameLayout, LayoutHelper.createLinear(220, 220, Gravity.CENTER_HORIZONTAL, 30, 0, 30, 0));
 
         help = new TextView(context);
         help.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -195,5 +196,43 @@ public class QRCodeBottomSheet extends BottomSheet {
             getTitleView().setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         }
         setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
+    }
+
+    private boolean themeColorsApplied;
+    private int appliedThemeColorsHash;
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        try {
+            // recolor in place (updateColors() recreates the button drawables); skip when nothing changed
+            final int stateHash = getThemedColor(Theme.key_featuredStickers_buttonText) * 31 + getThemedColor(Theme.key_featuredStickers_addButton) * 17
+                + getThemedColor(Theme.key_featuredStickers_addButtonPressed) * 13 + getThemedColor(Theme.key_listSelector) * 7
+                + getThemedColor(Theme.key_windowBackgroundWhiteGrayText) * 5 + getThemedColor(Theme.key_windowBackgroundWhiteBlackText) * 3
+                + getThemedColor(Theme.key_dialogBackground);
+            if (themeColorsApplied && stateHash == appliedThemeColorsHash) {
+                return;
+            }
+            themeColorsApplied = true;
+            appliedThemeColorsHash = stateHash;
+            if (buttonTextView != null) {
+                buttonTextView.setTextColor(getThemedColor(Theme.key_featuredStickers_buttonText));
+                Theme.setSelectorDrawableColor(buttonTextView.getBackground(), getThemedColor(Theme.key_featuredStickers_addButton), false);
+                Theme.setSelectorDrawableColor(buttonTextView.getBackground(), getThemedColor(Theme.key_featuredStickers_addButtonPressed), true);
+            }
+            if (button2TextView != null) {
+                button2TextView.setTextColor(getThemedColor(Theme.key_featuredStickers_addButton));
+                Theme.setSelectorDrawableColor(button2TextView.getBackground(), ColorUtils.setAlphaComponent(getThemedColor(Theme.key_featuredStickers_addButton), Math.min(255, Color.alpha(getThemedColor(Theme.key_listSelector)) * 2)), true);
+            }
+            if (help != null) {
+                help.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+            }
+            if (getTitleView() != null) {
+                getTitleView().setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            }
+            setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 }

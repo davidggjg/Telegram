@@ -11,6 +11,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.TextUtils;
@@ -45,12 +46,15 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.PremiumPreviewFragment;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class SenderSelectPopup extends ActionBarPopupWindow {
     public final static float SPRING_STIFFNESS = 750f;
@@ -114,7 +118,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
         setBackgroundDrawable(null);
 
         Drawable shadowDrawable = ContextCompat.getDrawable(context, R.drawable.popup_fixed_alert4).mutate();
-        shadowDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider), PorterDuff.Mode.MULTIPLY));
+        ThemeBind.drawableColorFilter(scrimPopupContainerLayout, shadowDrawable, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         scrimPopupContainerLayout.setBackground(shadowDrawable);
 
         Rect padding = new Rect();
@@ -139,7 +143,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
         };
         recyclerContainer.setOrientation(LinearLayout.VERTICAL);
         headerText = new TextView(context);
-        headerText.setTextColor(Theme.getColor(Theme.key_dialogTextBlue, resourcesProvider));
+        ThemeBind.textColor(headerText, Theme.key_dialogTextBlue, resourcesProvider);
         headerText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         headerText.setText(LocaleController.getString(R.string.SendMessageAsTitle));
         headerText.setTypeface(AndroidUtilities.bold(), Typeface.BOLD);
@@ -150,6 +154,24 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
         FrameLayout recyclerFrameLayout = new FrameLayout(context);
 
         List<TLRPC.TL_sendAsPeer> peers = sendAsPeers.peers;
+
+        // QuickToggleAnonymous Start
+        final TLRPC.Chat chat = defPeer == null ? null : MessagesController.getInstance(currentAccount).getChat(defPeer.channel_id);
+        if (ChatObject.isMegagroup(chat) && chat.creator) {
+            if (peers.stream().noneMatch(peer -> peer.peer.channel_id == chat.id)) {
+                peers.add(!peers.isEmpty() ? 1 : 0, new TLRPC.TL_sendAsPeer() {{
+                    peer = new TLRPC.TL_peerChannel() {{ channel_id = chat.id; }};
+                }});
+            }
+
+            var selfId = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser().id;
+            if (peers.stream().noneMatch(peer -> peer.peer.user_id == selfId)) {
+                peers.add(!peers.isEmpty() ? 1 : 0, new TLRPC.TL_sendAsPeer() {{
+                    peer = new TLRPC.TL_peerUser() {{ user_id = selfId; }};
+                }});
+            }
+        }
+        // QuickToggleAnonymous End
 
         recyclerView = new RecyclerListView(context);
         layoutManager = new LinearLayoutManager(context);
@@ -235,7 +257,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
             }
             if (peerObj.premium_required && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {
                 try {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    if (!NekoConfig.disableVibration.Bool()) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 } catch (Exception ignored) {}
 
                 WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
@@ -314,6 +336,15 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
             clicked = true;
             selectCallback.onPeerSelected(recyclerView, (SenderView) view, peerObj.peer);
         });
+        recyclerView.setOnItemLongClickListener((view, position) -> {
+            TLRPC.TL_sendAsPeer peerObj = peers.get(position);
+            if (peerObj.peer.channel_id != 0) {
+                Bundle args = new Bundle();
+                args.putLong("chat_id", peerObj.peer.channel_id);
+                parentFragment.presentFragment(new ChatActivity(args));
+            }
+            return true;
+        });
         recyclerView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         recyclerFrameLayout.addView(recyclerView);
@@ -342,7 +373,6 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                     try {
                         windowManager.removeViewImmediate(bulletinContainer);
                     } catch (Exception e) {
-
                     }
 
                     if (bulletinHideCallback != null) {
@@ -530,14 +560,14 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
             addView(textRow, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 12, 0, 0, 0));
 
             title = new TextView(context);
-            title.setTextColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, resourcesProvider));
+            ThemeBind.textColor(title, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
             title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             title.setTag(this.title);
             title.setMaxLines(1);
             textRow.addView(title);
 
             subtitle = new TextView(context);
-            subtitle.setTextColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, resourcesProvider), 0x66));
+            ThemeBind.textColor(subtitle, ThemeBind.alpha(Theme.key_actionBarDefaultSubmenuItem, 0x66), resourcesProvider);
             subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             subtitle.setTag(this.subtitle);
             subtitle.setMaxLines(1);

@@ -22,6 +22,7 @@ import androidx.core.math.MathUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -32,9 +33,12 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.RadiiUtils;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatMessageCell;
 
 import java.util.ArrayList;
+
+import xyz.nextalone.nagram.NaConfig;
 
 public class ReplyMessageLine {
 
@@ -118,11 +122,13 @@ public class ReplyMessageLine {
     }
 
     public void setBackgroundColor(int backgroundColor) {
+        themedDefault = false;
         this.backgroundColor = backgroundColor;
     }
 
     /** Applies a flat color without changing the defaults used by {@link #check}. */
     public void setSimpleColor(int color, boolean dark) {
+        themedDefault = false;
         reversedOut = false;
         hasColor2 = hasColor3 = false;
         color1 = color2 = color3 = color;
@@ -234,7 +240,26 @@ public class ReplyMessageLine {
     public static final int TYPE_LINK = 3;
     public static final int TYPE_CONTACT = 4;
 
+    // check(null, ...) colors come only from theme keys: re-run it on draw after a theme change
+    private boolean themedDefault;
+    private int themedDefaultType;
+    private Theme.ResourcesProvider themedDefaultProvider;
+    private int themedDefaultGeneration;
+
+    private void checkThemedDefault() {
+        if (!themedDefault || themedDefaultGeneration == ThemeBind.generation()) {
+            return;
+        }
+        try {
+            check(null, null, null, themedDefaultProvider, themedDefaultType);
+        } catch (Exception e) {
+            themedDefault = false;
+            FileLog.e(e);
+        }
+    }
+
     public int check(MessageObject messageObject, TLRPC.User currentUser, TLRPC.Chat currentChat, Theme.ResourcesProvider resourcesProvider, final int type) {
+        themedDefault = false;
         final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         if (messageObject != null && !(messageObject.isOutOwner() || type == TYPE_CODE) && messageObject.overrideLinkPeerColor != null) {
             return resolveCollectionColor(messageObject, messageObject.overrideLinkPeerColor, resourcesProvider);
@@ -245,6 +270,10 @@ public class ReplyMessageLine {
         stickerDocumentId = 0;
         sponsored = messageObject != null && messageObject.isSponsored();
         if (messageObject == null) {
+            themedDefault = true;
+            themedDefaultType = type;
+            themedDefaultProvider = resourcesProvider;
+            themedDefaultGeneration = ThemeBind.generation();
             hasColor2 = hasColor3 = false;
             color1 = color2 = color3 = Theme.getColor(Theme.key_chat_inReplyLine, resourcesProvider);
             backgroundColor = Theme.multAlpha(color1, dark ? 0.12f : 0.10f);
@@ -359,6 +388,9 @@ public class ReplyMessageLine {
             } else {
                 colorId = 0;
             }
+            if (!NaConfig.INSTANCE.getPremiumItemCustomColorInReplies().Bool()) {
+                colorId = 0;
+            }
             resolveColor(messageObject, colorId, resourcesProvider);
             backgroundColor = Theme.multAlpha(color1, 0.10f);
             nameColor = color1;
@@ -409,6 +441,9 @@ public class ReplyMessageLine {
             } else {
                 colorId = 0;
             }
+            if (!NaConfig.INSTANCE.getPremiumItemCustomColorInReplies().Bool()) {
+                colorId = 0;
+            }
             resolveColor(messageObject.replyMessageObject, colorId, resourcesProvider);
             backgroundColor = Theme.multAlpha(color1, 0.10f);
             nameColor = color1;
@@ -422,14 +457,15 @@ public class ReplyMessageLine {
         if (messageObject.shouldDrawWithoutBackground()) {
             hasColor2 = false;
             hasColor3 = false;
-            color1 = color2 = color3 = Color.WHITE;
+            color1 = color2 = color3 = Theme.getColor(Theme.key_chat_stickerReplyLine, resourcesProvider);
             backgroundColor = Color.TRANSPARENT;
             nameColor = Theme.getColor(Theme.key_chat_stickerReplyNameText, resourcesProvider);
         } else if (messageObject.isOutOwner() || type == TYPE_CODE) {
             if (type == TYPE_CODE && !messageObject.isOutOwner()) {
                 color1 = color2 = color3 = Theme.getColor(Theme.key_chat_inCodeBackground, resourcesProvider);
             } else {
-                color1 = color2 = color3 = Theme.getColor(hasColor2 || hasColor3 ? Theme.key_chat_outReplyLine2 : Theme.key_chat_outReplyLine, resourcesProvider);
+                final Integer compactLine = Theme.getCompactColor(Theme.key_chat_outReplyLine, resourcesProvider);
+                color1 = color2 = color3 = compactLine != null ? compactLine : Theme.getColor(hasColor2 || hasColor3 ? Theme.key_chat_outReplyLine2 : Theme.key_chat_outReplyLine, resourcesProvider);
             }
             if (hasColor3) {
                 reversedOut = true;
@@ -441,9 +477,21 @@ public class ReplyMessageLine {
             }
             backgroundColor = Theme.multAlpha(color3, dark ? 0.12f : 0.10f);
             nameColor = Theme.getColor(Theme.key_chat_outReplyNameText, resourcesProvider);
+            if (messageObject.isCompactMode() && messageObject.isOutOwner()) {
+                // drawn over the solid compact bubble, so blending makes it opaque without changing how it looks
+                backgroundColor = ColorUtils.compositeColors(Theme.getColor(Theme.key_chat_compact_outReplyBackground, resourcesProvider), Theme.getCompactOutBubbleColor(resourcesProvider));
+                nameColor = Theme.getCompactColor(Theme.key_chat_outReplyNameText, resourcesProvider);
+            }
         }
         if ((type == TYPE_REPLY || type == TYPE_LINK || type == TYPE_CONTACT) && messageObject != null && messageObject.overrideLinkEmoji != -1) {
             emojiDocumentId = messageObject.overrideLinkEmoji;
+        }
+        if (!NaConfig.INSTANCE.getPremiumItemEmojiInReplies().Bool()) {
+            emojiDocumentId = 0;
+        }
+        if (!NaConfig.INSTANCE.getMessageColoredBackground().Bool()) {
+            backgroundColor = Color.TRANSPARENT;
+            emojiDocumentId = 0;
         }
         if (emojiDocumentId != 0 && emoji == null && parentView != null) {
             emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
@@ -468,6 +516,7 @@ public class ReplyMessageLine {
     }
 
     public int setFactCheck(Theme.ResourcesProvider resourcesProvider) {
+        themedDefault = false;
         nameColor = Theme.getColor(Theme.key_text_RedBold, resourcesProvider);
         color1 = Theme.getColor(Theme.key_text_RedBold, resourcesProvider);
         hasColor2 = false;
@@ -538,6 +587,7 @@ public class ReplyMessageLine {
     }
 
     public void drawLine(Canvas canvas, RectF rect, float alpha) {
+        checkThemedDefault();
         final int rad = (int) Math.floor(SharedConfig.bubbleRadius / (sponsored ? 2f : 3f));
         final float lineRight = rect.left + Math.max(dp(3), dp(2 * rad));
 
@@ -652,6 +702,7 @@ public class ReplyMessageLine {
     }
 
     public void drawBackground(Canvas canvas, RectF rect, float alpha, boolean hasQuote, boolean emojiOnly) {
+        checkThemedDefault();
         if (!emojiOnly) {
             backgroundPaint.setColor(Theme.multAlpha(backgroundColorAnimated.set(backgroundColor), alpha));
             if (RadiiUtils.radiiAreSame(radii)) {

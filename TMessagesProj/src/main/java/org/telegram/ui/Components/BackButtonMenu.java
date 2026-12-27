@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -28,6 +29,7 @@ import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Forum.ForumUtilities;
 import org.telegram.ui.DialogsActivity;
@@ -76,7 +78,7 @@ public class BackButtonMenu {
         android.graphics.Rect backgroundPaddings = new Rect();
         Drawable shadowDrawable = thisFragment.getParentActivity().getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
         shadowDrawable.getPadding(backgroundPaddings);
-        layout.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
+        ThemeBind.backgroundColor(layout, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
 
         AtomicReference<ActionBarPopupWindow> scrimPopupWindowRef = new AtomicReference<>();
 
@@ -102,7 +104,7 @@ public class BackButtonMenu {
             TextView titleView = new TextView(context);
             titleView.setLines(1);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-            titleView.setTextColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, resourcesProvider));
+            ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
             titleView.setEllipsize(TextUtils.TruncateAt.END);
             cell.addView(titleView, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL, 52, 0, 8, 0));
 
@@ -122,7 +124,7 @@ public class BackButtonMenu {
                     thumb = ForumUtilities.createTopicDrawable(topic, false);
                     imageView.setImageDrawable(thumb);
                 }
-                titleView.setText(topic.title);
+                titleView.setText(Emoji.replaceEmoji(topic.title, titleView.getPaint().getFontMetricsInt(), false));
             } else if (chat != null) {
                 hadDialogs = true;
                 avatarDrawable.setInfo(thisFragment.getCurrentAccount(), chat);
@@ -130,7 +132,7 @@ public class BackButtonMenu {
                     thumb = chat.photo.strippedBitmap;
                 }
                 imageView.setImage(ImageLocation.getForChat(thisFragment.getCurrentAccount(), chat, ImageLocation.TYPE_SMALL), "50_50", thumb, chat);
-                titleView.setText(chat.title);
+                titleView.setText(Emoji.replaceEmoji(chat.title, titleView.getPaint().getFontMetricsInt(), false));
             } else if (user != null) {
                 hadDialogs = true;
                 String name;
@@ -154,7 +156,7 @@ public class BackButtonMenu {
                     avatarDrawable.setInfo(thisFragment.getCurrentAccount(), user);
                     imageView.setImage(ImageLocation.getForUser(thisFragment.getCurrentAccount(), user, ImageLocation.TYPE_SMALL), "50_50", thumb, user);
                 }
-                titleView.setText(name);
+                titleView.setText(Emoji.replaceEmoji(name, titleView.getPaint().getFontMetricsInt(), false));
             } else {
                 Drawable drawable = ContextCompat.getDrawable(context, R.drawable.msg_viewchats).mutate();
                 imageView.setImageDrawable(drawable);
@@ -208,7 +210,7 @@ public class BackButtonMenu {
             layout.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, Gravity.NO_GRAVITY, 0, first ? 3 : 0, 0, last ? 3 : 0));
             if (addDivider) {
                 FrameLayout gap = new FrameLayout(context);
-                gap.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuSeparator, resourcesProvider));
+                ThemeBind.backgroundColor(gap, Theme.key_actionBarDefaultSubmenuSeparator, resourcesProvider);
                 gap.setTag(R.id.fit_width_tag, 1);
                 layout.addView(gap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
             }

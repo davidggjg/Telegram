@@ -51,6 +51,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PopupSwipeBackLayout;
 
@@ -128,12 +129,13 @@ public class ActionBarPopupWindow extends PopupWindow {
         private PopupSwipeBackLayout swipeBackLayout;
         @Nullable
         private ScrollView scrollView;
-        protected LinearLayout linearLayout;
+        public LinearLayout linearLayout;
 
         private int backgroundColor = Color.WHITE;
         protected Drawable backgroundDrawable;
 
         private boolean fitItems;
+        private boolean cascadeEnabled;
         private final Theme.ResourcesProvider resourcesProvider;
         private View topView;
         protected ActionBarPopupWindow window;
@@ -159,7 +161,7 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public ActionBarPopupWindowLayout(Context context, int resId, Theme.ResourcesProvider resourcesProvider, int flags) {
             super(context);
-            this.resourcesProvider = resourcesProvider;
+            this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
 
             if (resId != 0) {
                 backgroundDrawable = getResources().getDrawable(resId).mutate();
@@ -167,7 +169,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
-                setBackgroundColor(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+                ThemeBind.backgroundColor(this, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
             }
 
 
@@ -374,6 +376,8 @@ public class ActionBarPopupWindow extends PopupWindow {
             backgroundDrawable = drawable;
             if (backgroundDrawable != null) {
                 backgroundDrawable.getPadding(bgPaddings);
+            } else {
+                bgPaddings.setEmpty();
             }
         }
 
@@ -403,17 +407,51 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
         }
 
+        private void maybeAnimateAddedChild(View child) {
+            if (!cascadeEnabled || child == null) {
+                return;
+            }
+            child.setAlpha(0.0f);
+            child.setTranslationY(dp(shownFromBottom ? 12 : -12));
+            if (child instanceof ActionBarMenuSubItem) {
+                int itemCount = 0;
+                for (int i = 0, count = linearLayout.getChildCount(); i < count; i++) {
+                    View item = linearLayout.getChildAt(i);
+                    if (item instanceof ActionBarMenuSubItem && item.getVisibility() == VISIBLE) {
+                        itemCount++;
+                    }
+                }
+                final long startDelay = itemCount * 35L + 10L;
+                child.post(() -> child.animate()
+                        .alpha(child.isEnabled() ? 1.0f : 0.5f)
+                        .translationY(0.0f)
+                        .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                        .setStartDelay(startDelay)
+                        .setDuration(400L)
+                        .start());
+            } else {
+                child.setAlpha(child.isEnabled() ? 1.0f : 0.5f);
+                child.setTranslationY(0.0f);
+            }
+        }
+
         public void setAnimationEnabled(boolean value) {
             animationEnabled = value;
+        }
+
+        public void setCascadeEnabled(boolean value) {
+            cascadeEnabled = value;
         }
 
         @Override
         public void addView(View child) {
             linearLayout.addView(child);
+            maybeAnimateAddedChild(child);
         }
 
         public void addView(View child, LinearLayout.LayoutParams layoutParams) {
             linearLayout.addView(child, layoutParams);
+            maybeAnimateAddedChild(child);
         }
 
         public int getViewsCount() {
@@ -591,6 +629,54 @@ public class ActionBarPopupWindow extends PopupWindow {
             return linearLayout.getChildCount();
         }
 
+        /**
+         * The rows of a glass menu go to the top and bottom edges of its shape with an inset there: the first and last
+         * rows grow by it (padded by it, their content stays), so their ripples reach the edges; an edge that is not a
+         * row is padded instead. The same on the nested pages; 0 takes it off.
+         */
+        public void setEdgeRowsInset(int inset) {
+            View first = null, last = null;
+            for (int a = 0, N = linearLayout.getChildCount(); a < N; a++) {
+                final View child = linearLayout.getChildAt(a);
+                if (child instanceof ActionBarMenuSubItem) {
+                    ((ActionBarMenuSubItem) child).setEdgeInsets(0, 0);
+                }
+                if (child.getVisibility() != GONE) {
+                    if (first == null) {
+                        first = child;
+                    }
+                    last = child;
+                }
+            }
+            int paddingTop = 0, paddingBottom = 0;
+            if (inset > 0 && first != null) {
+                final int top = first instanceof ActionBarMenuSubItem ? inset : 0;
+                final int bottom = last instanceof ActionBarMenuSubItem ? inset : 0;
+                paddingTop = inset - top;
+                paddingBottom = inset - bottom;
+                if (first == last) {
+                    if (top > 0 || bottom > 0) {
+                        ((ActionBarMenuSubItem) first).setEdgeInsets(top, bottom);
+                    }
+                } else {
+                    if (top > 0) {
+                        ((ActionBarMenuSubItem) first).setEdgeInsets(top, 0);
+                    }
+                    if (bottom > 0) {
+                        ((ActionBarMenuSubItem) last).setEdgeInsets(0, bottom);
+                    }
+                }
+            }
+            linearLayout.setPadding(linearLayout.getPaddingLeft(), paddingTop, linearLayout.getPaddingRight(), paddingBottom);
+            if (swipeBackLayout != null) {
+                for (int i = 1; i < swipeBackLayout.getChildCount(); i++) {
+                    if (swipeBackLayout.getChildAt(i) instanceof ActionBarPopupWindowLayout) {
+                        ((ActionBarPopupWindowLayout) swipeBackLayout.getChildAt(i)).setEdgeRowsInset(inset);
+                    }
+                }
+            }
+        }
+
         public View getItemAt(int index) {
             return linearLayout.getChildAt(index);
         }
@@ -648,6 +734,10 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public void setOnSizeChangedListener(ActionBarPopupWindow.onSizeChangedListener onSizeChangedListener) {
             this.onSizeChangedListener = onSizeChangedListener;
+        }
+
+        public ActionBarPopupWindow.onSizeChangedListener getOnSizeChangedListener() {
+            return onSizeChangedListener;
         }
 
         public int getVisibleHeight() {
@@ -712,6 +802,19 @@ public class ActionBarPopupWindow extends PopupWindow {
 
     public void setAnimationEnabled(boolean value) {
         animationEnabled = value;
+    }
+
+    // [NEWS-PREVIEW] kept, so another interceptor can run before it (PopupWindow has no getter)
+    private View.OnTouchListener touchInterceptor;
+
+    @Override
+    public void setTouchInterceptor(View.OnTouchListener l) {
+        touchInterceptor = l;
+        super.setTouchInterceptor(l);
+    }
+
+    public View.OnTouchListener getTouchInterceptor() {
+        return touchInterceptor;
     }
 
     @SuppressWarnings("PrivateAPI")
@@ -914,6 +1017,10 @@ public class ActionBarPopupWindow extends PopupWindow {
     }
 
     public void startAnimation() {
+        startAnimation(false);
+    }
+
+    public void startAnimation(boolean fromStickersAlert) {
         if (animationEnabled) {
             if (windowAnimatorSet != null) {
                 return;
@@ -937,6 +1044,16 @@ public class ActionBarPopupWindow extends PopupWindow {
             content.setPivotX(content.getMeasuredWidth());
             content.setPivotY(0);
             int count = content.getItemsCount();
+            if (count > 100) {
+                int height = AndroidUtilities.displayMetrics.heightPixels;
+                int item = content.getItemAt(0).getMeasuredHeight();
+                if (item > 0) {
+                    int maxItems = height / item;
+                    if (count > maxItems) {
+                        count = maxItems;
+                    }
+                }
+            }
             content.positions.clear();
             int visibleCount = 0;
             for (int a = 0; a < count; a++) {
@@ -956,7 +1073,9 @@ public class ActionBarPopupWindow extends PopupWindow {
             float finalScaleY = 1f;
             if (content.getSwipeBack() != null) {
                 content.getSwipeBack().invalidateTransforms();
-                finalScaleY = content.backScaleY;
+                if (!fromStickersAlert) {
+                    finalScaleY = content.backScaleY;
+                }
             }
             windowAnimatorSet = new AnimatorSet();
             windowAnimatorSet.playTogether(
@@ -1063,7 +1182,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                 windowAnimatorSet.setDuration(dismissAnimationDuration);
             } else {
                 windowAnimatorSet.playTogether(
-                        ObjectAnimator.ofFloat(viewGroup, View.TRANSLATION_Y, dp((content != null && content.shownFromBottom) ? 5 : -5)),
+                        ObjectAnimator.ofFloat(viewGroup, View.TRANSLATION_Y, viewGroup.getTranslationY() + dp((content != null && content.shownFromBottom) ? 5 : -5)),
                         ObjectAnimator.ofFloat(viewGroup, View.ALPHA, 0.0f));
                 windowAnimatorSet.setDuration(dismissAnimationDuration);
             }

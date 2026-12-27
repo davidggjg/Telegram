@@ -1,20 +1,53 @@
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
-buildscript {
-    repositories {
-        mavenCentral()
-        google()
-        maven { url 'https://developer.huawei.com/repo/' }
-    }
-    dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
-        classpath 'com.google.gms:google-services:4.3.15'
-        classpath 'com.huawei.agconnect:agcp:1.9.1.301'
-        classpath 'com.google.firebase:firebase-crashlytics-gradle:2.9.0'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"
-    }
+plugins {
+    // AGP is provided by buildSrc; do not declare it twice on the plugin classpath.
+    id 'com.android.application' apply false
 }
-repositories {
-    google()
+
+subprojects {
+    if (path.startsWith(':TMessagesProj_Modules:media3:')) {
+        plugins.withId('com.android.library') {
+            androidComponents.finalizeDsl { androidDsl ->
+                if (androidDsl.namespace == null) {
+                    def manifestFile = file('src/main/AndroidManifest.xml')
+                    if (manifestFile.exists()) {
+                        androidDsl.namespace = new groovy.xml.XmlSlurper().parse(manifestFile).@package.text()
+                    }
+                }
+            }
+        }
+    }
+
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library") || plugins.hasPlugin("com.android.application")) {
+            android {
+                compileSdk = 36
+                buildToolsVersion = "36.0.0"
+                ndkVersion = "27.2.12479018"
+
+                lint {
+                    checkReleaseBuilds = false
+                    disable 'MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi'
+                }
+
+                compileOptions {
+                    sourceCompatibility = JavaVersion.VERSION_21
+                    targetCompatibility = JavaVersion.VERSION_21
+
+                    coreLibraryDesugaringEnabled = true
+                }
+
+                defaultConfig {
+                    minSdk = 27
+                    targetSdk = 36
+                }
+
+                buildFeatures.buildConfig = true
+            }
+            dependencies {
+                coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+            }
+        }
+    }
 }
 
 // Strip JLatexMath fonts we don't ship (transitive AAR assets from
@@ -30,25 +63,6 @@ subprojects {
         android {
             androidResources {
                 ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
-            }
-        }
-    }
-
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace manifestPackage
-                        }
-                    }
-                }
             }
         }
     }

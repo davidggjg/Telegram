@@ -4,7 +4,6 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.content.Context;
 import android.graphics.RectF;
-import android.util.Log;
 import android.view.View;
 import android.widget.LinearLayout;
 

@@ -1,6 +1,8 @@
 package org.telegram.ui.Components;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 
 import androidx.annotation.Nullable;
 
@@ -11,10 +13,19 @@ import org.telegram.messenger.R;
 import java.util.HashMap;
 import java.util.Map;
 
+import tw.nekomimi.nekogram.NekoConfig;
+
 public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
     private State currentState;
     private TransitState animatingState;
     private final int sizeDp;
+
+    private static boolean iosInput() {
+        return NekoConfig.iOSMessageInputField.Bool();
+    }
+    private boolean formatMode;
+    private Drawable formatDrawable;
+    private final AnimatedFloat formatProgress = new AnimatedFloat(this, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
 
     private final Map<TransitState, RLottieDrawable> stateMap = new HashMap<TransitState, RLottieDrawable>() {
         @Nullable
@@ -24,6 +35,13 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             if (obj == null) {
                 TransitState state = (TransitState) key;
                 int res = state.resource;
+                if (iosInput()) {
+                    if (state == TransitState.VOICE_TO_VIDEO) {
+                        res = R.raw.voice_and_video_cg;
+                    } else if (state == TransitState.VIDEO_TO_VOICE) {
+                        res = R.raw.voice_and_video_cg_2;
+                    }
+                }
                 RLottieDrawable rLottieDrawable = new RLottieDrawable(res, AndroidUtilities.dp(sizeDp), AndroidUtilities.dp(sizeDp));
                 put(state, rLottieDrawable);
                 return rLottieDrawable;
@@ -48,11 +66,17 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         State fromState = currentState;
         currentState = state;
         if (!animate || fromState == null || getState(fromState, currentState) == null) {
-            RLottieDrawable drawable = stateMap.get(getAnyState(currentState));
-            drawable.stop();
+            if (currentState == State.MENU) {
+                stopAnimation();
+                setImageResource(R.drawable.ic_ab_other);
+            } else {
+                RLottieDrawable drawable = stateMap.get(getAnyState(currentState));
+                if (drawable == null) return;
+                drawable.stop();
 
-            drawable.setProgress(state == State.VOICE ? 0.5f : 0, false);
-            setAnimation(drawable);
+                drawable.setProgress(state == State.VOICE && !iosInput() ? 0.5f : 0, false);
+                setAnimation(drawable);
+            }
         } else {
             TransitState transitState = getState(fromState, currentState);
             if (transitState == animatingState) {
@@ -61,11 +85,12 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
 
             animatingState = transitState;
             RLottieDrawable drawable = stateMap.get(transitState);
+            if (drawable == null) return;
             drawable.stop();
-            if (transitState == TransitState.VIDEO_TO_VOICE) {
+            if (transitState == TransitState.VIDEO_TO_VOICE && !iosInput()) {
                 drawable.setCustomEndFrame(30);
                 drawable.setProgress(0, false);
-            } else if (transitState == TransitState.VOICE_TO_VIDEO) {
+            } else if (transitState == TransitState.VOICE_TO_VIDEO && !iosInput()) {
                 drawable.setCustomEndFrame(60);
                 drawable.setProgress(0.5f, false);
             } else {
@@ -87,8 +112,63 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         }
     }
 
+    public void setFormatMode(boolean format, boolean animated) {
+        if (formatMode == format) {
+            return;
+        }
+        formatMode = format;
+        if (!animated) {
+            formatProgress.set(format, true);
+        }
+        invalidate();
+    }
+
+    public boolean isFormatMode() {
+        return formatMode;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        final float p = formatProgress.set(formatMode);
+        final float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        if (p < 1) {
+            final boolean layer = p > 0;
+            if (layer) {
+                canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * (1f - p)), Canvas.ALL_SAVE_FLAG);
+            } else {
+                canvas.save();
+            }
+            final float s = 0.4f + 0.6f * (1f - p);
+            canvas.scale(s, s, cx, cy);
+            super.onDraw(canvas);
+            canvas.restore();
+        }
+        if (p > 0) {
+            if (formatDrawable == null) {
+                formatDrawable = getContext().getResources().getDrawable(R.drawable.msg_edit).mutate();
+            }
+            final int w = formatDrawable.getIntrinsicWidth() / 2, h = formatDrawable.getIntrinsicHeight() / 2;
+            formatDrawable.setBounds((int) cx - w, (int) cy - h, (int) cx + w, (int) cy + h);
+            formatDrawable.setColorFilter(getColorFilter());
+            formatDrawable.setAlpha((int) (0xFF * p));
+            canvas.save();
+            final float s = 0.4f + 0.6f * p;
+            canvas.scale(s, s, cx, cy);
+            formatDrawable.draw(canvas);
+            canvas.restore();
+        }
+    }
+
     public State getCurrentState() {
         return currentState;
+    }
+
+    public void invalidateStateCache() {
+        stateMap.clear();
+        animatingState = null;
+        if (currentState != null) {
+            setState(currentState, false);
+        }
     }
 
     private TransitState getAnyState(State from) {
@@ -139,6 +219,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         STICKER,
         KEYBOARD,
         SMILE,
-        GIF
+        GIF,
+        MENU
     }
 }

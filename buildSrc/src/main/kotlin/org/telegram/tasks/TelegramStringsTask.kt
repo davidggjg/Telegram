@@ -25,9 +25,41 @@ import java.nio.charset.StandardCharsets
 abstract class TelegramStringsTask : DefaultTask() {
 
     companion object {
+        // Names that must not be discarded from resources.arsc. Everything else in
+        // the string namespace is generated into the localization assets, and the
+        // resource shrinker is allowed to drop the redundant arsc entries. Anything
+        // resolved *by name at runtime* (getString("X"), formatPluralString("X", n),
+        // getIdentifier(...)) or referenced from xml/manifest however cannot resolve
+        // from the asset fallback the same way an R.string reference can, so it has
+        // to stay in arsc.
         private val GENERATED_EXCLUSIONS = setOf(
             "AppName",
-            "AppNameBeta"
+            "AppNameBeta",
+            // referenced from xml/manifest
+            "SettingsNax",
+            "AccountSettingsNax",
+            "EditWidgetChatsInfo",
+            "EditWidgetContactsInfo",
+            // Non-plural keys resolved by name at runtime (no R.string reference anywhere).
+            // Plural keys (e.g. ChatHistory_ChatsRemoved, SaveToDownloadCount,
+            // ChatHistory_LinkSharedToChat) are handled by PLURAL_FORM_SUFFIXES below.
+            "ArchiveHintSection1", "ArchiveHintSection1Info",
+            "ArchiveHintSection2", "ArchiveHintSection2Info",
+            "ArchiveHintSection3", "ArchiveHintSection3Info",
+            "ArchiveHintSubtitle", "ArchiveHintSubtitleUnmutedMove",
+            "ArchiveSettingUnmutedChats", "ArchiveSettingUnmutedChatsCheck", "ArchiveSettingUnmutedChatsInfo",
+            "ArchiveSettingUnmutedFolders", "ArchiveSettingUnmutedFoldersCheck", "ArchiveSettingUnmutedFoldersInfo",
+            "Chats",
+            "DebugMenuDualOff", "DebugMenuDualOn",
+            "FilterInviteHeaderChatsEmpty",
+            "LiteOptionsLiquidGlass", "LiteOptionsThanos", "LiteSmoothTransitionsInfo",
+            "NewChatsFromNonContactsCheck",
+            "SponsoredMessageInfo2Description1", "SponsoredMessageInfo2Description2",
+            "SponsoredMessageInfo2Description3", "SponsoredMessageInfo2Description4",
+            "StoriesPremiumHint2",
+            "StoryDraftSaved", "StoryPeriodKeep",
+            "StorySharedToAllContacts", "StorySharedToCloseFriends", "StorySharedToEveryone",
+            "VideoConvertFail"
         )
 
         private val STABLE_IDS_EXCLUSIONS = setOf(
@@ -36,6 +68,14 @@ abstract class TelegramStringsTask : DefaultTask() {
         )
 
         private const val STRING_RESOURCE_ID_BASE = 0x7F0FFFFE
+
+        // Every plural form present in the namespace is kept, even if only the locale
+        // that actually needs it defines it. A plural key is resolved by name at
+        // runtime (formatPluralString -> "key_<quantity>") and the selected form
+        // depends on the *device* locale, so e.g. values-ru/strings.xml defining
+        // "X_one" while only the default defines "X_other" must not let "X_other" be
+        // dropped from arsc.
+        private val PLURAL_FORM_SUFFIXES = setOf("zero", "one", "two", "few", "many", "other")
     }
 
     @get:Input
@@ -89,17 +129,11 @@ abstract class TelegramStringsTask : DefaultTask() {
         // Union of all string resources defined in all localizations.
         val allStrings = sortedSetOf<String>()
 
-        // VortexGram's own strings, kept out of the discard list below.
-        val forkStrings = sortedSetOf<String>()
-
         for (file in defaultLocalizationFiles) {
             collectStrings(
                 file = file,
                 destination = allStrings
             )
-            if (file.name == "ayu.xml") {
-                collectStrings(file = file, destination = forkStrings)
-            }
         }
 
         val localizationInputFiles = localizationFiles.files.toList()
@@ -155,8 +189,7 @@ abstract class TelegramStringsTask : DefaultTask() {
         // the same generated placeholders from resource shrinker's safe-mode heuristics.
         generateResourceShrinkerRules(
             stringsDir = stringsDir,
-            strings = allStrings,
-            keep = forkStrings
+            strings = allStrings
         )
 
         generateStableIds(
@@ -171,6 +204,12 @@ abstract class TelegramStringsTask : DefaultTask() {
             localizationInputFiles = localizationInputFiles,
             hashesByName = hashesByName
         )
+    }
+
+    private fun isPluralForm(name: String): Boolean {
+        val index = name.lastIndexOf('_')
+
+        return index != -1 && PLURAL_FORM_SUFFIXES.contains(name.substring(index + 1))
     }
 
     private fun collectStrings(
@@ -256,21 +295,15 @@ abstract class TelegramStringsTask : DefaultTask() {
 
     private fun generateResourceShrinkerRules(
         stringsDir: File,
-        strings: Set<String>,
-        keep: Set<String> = emptySet()
+        strings: Set<String>
     ) {
         val rawDir = stringsDir.resolve("raw")
         rawDir.mkdirs()
 
-        // Discarded strings are served from the generated asset instead of
-        // from resources, so anything still resolving one through
-        // Resources.getString() dies with Resources$NotFoundException. Our own
-        // strings stay in the APK as well, which costs a few kilobytes and
-        // removes that failure mode for them entirely.
         val discard = strings
             .asSequence()
             .filterNot { GENERATED_EXCLUSIONS.contains(it) }
-            .filterNot { keep.contains(it) }
+            .filterNot { isPluralForm(it) }
             .joinToString(", ") { "@string/$it" }
 
         rawDir.resolve("strings_discard.xml")
@@ -508,7 +541,8 @@ abstract class TelegramStringsTask : DefaultTask() {
             return "$language-$region"
         }
 
-        return qualifier
+        // Android resource directories use the old code, Locale.toLanguageTag() the current one.
+        return if (qualifier == "iw") "he" else qualifier
     }
 
     private fun formatHash(

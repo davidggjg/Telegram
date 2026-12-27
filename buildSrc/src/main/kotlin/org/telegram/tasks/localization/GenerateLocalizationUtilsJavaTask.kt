@@ -87,14 +87,40 @@ abstract class GenerateLocalizationUtilsJavaTask : DefaultTask() {
                 java.appendLine()
                 java.appendLine("        switch (language) {")
 
+                val plainLanguages = sortedSetOf<String>()
+
                 for (tag in languageTags) {
                     if (!tag.contains('-')) {
+                        plainLanguages.add(tag)
                         java.append("            case \"")
                         java.append(escapeJavaString(tag))
                         java.append("\": return \"")
                         java.append(getLocalizationAssetName(tag))
                         java.appendLine("\";")
                     }
+                }
+
+                // Region-tagged localizations (zh-CN, ja-JP, ...) are also reachable
+                // by their bare language code: remote langpacks resolve to Locale("zh"),
+                // Locale("ja") etc. First tag in sorted order wins per language, so
+                // "zh" maps to zh-CN while zh-TW stays reachable via exact match above.
+                val fallbackByLanguage = sortedMapOf<String, String>()
+
+                for (tag in languageTags) {
+                    if (tag.contains('-')) {
+                        val language = tag.substringBefore('-')
+                        if (!plainLanguages.contains(language) && !fallbackByLanguage.containsKey(language)) {
+                            fallbackByLanguage[language] = tag
+                        }
+                    }
+                }
+
+                for ((language, tag) in fallbackByLanguage) {
+                    java.append("            case \"")
+                    java.append(escapeJavaString(language))
+                    java.append("\": return \"")
+                    java.append(getLocalizationAssetName(tag))
+                    java.appendLine("\";")
                 }
 
                 java.appendLine("            default: return null;")
@@ -126,7 +152,8 @@ abstract class GenerateLocalizationUtilsJavaTask : DefaultTask() {
     private fun getLanguageTag(
         file: File
     ): String {
-        val directoryName = file.parentFile.name
+        val directoryName = file.parentFile?.name
+            ?: error("Unable to determine language code: ${file.absolutePath}")
 
         if (!directoryName.startsWith("values-")) {
             error("Invalid localization directory: ${file.absolutePath}")
@@ -151,7 +178,8 @@ abstract class GenerateLocalizationUtilsJavaTask : DefaultTask() {
             return "$language-$region"
         }
 
-        return qualifier
+        // Android resource directories use the old code, Locale.toLanguageTag() the current one.
+        return if (qualifier == "iw") "he" else qualifier
     }
 
     private fun escapeJavaString(

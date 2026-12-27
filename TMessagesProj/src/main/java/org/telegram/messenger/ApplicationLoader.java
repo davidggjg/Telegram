@@ -8,9 +8,12 @@
 
 package org.telegram.messenger;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Application;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -23,17 +26,22 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
+import android.util.Log;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GooglePlayServicesUtil;
+import com.radolyn.ayugram.utils.LastSeenHelper;
 
 import org.json.JSONObject;
 import org.telegram.messenger.utils.Choreographer60FpsContent;
@@ -42,27 +50,48 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.ForegroundDetector;
+import org.telegram.ui.Components.UpdateAppAlertDialog;
 import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.UpdateLayout;
 import org.telegram.ui.IUpdateLayout;
 import org.telegram.ui.LauncherIconController;
 
 import java.io.File;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+
+import tw.nekomimi.nekogram.NekoConfig;
+import org.maplibre.android.MapLibre;
+import xyz.nextalone.nagram.NaConfig;
+import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.plugins.PluginsConstants;
+import com.exteragram.messenger.plugins.PluginsController;
+
+import static android.os.Build.VERSION.SDK_INT;
 
 public class ApplicationLoader extends Application {
 
     public static ApplicationLoader applicationLoaderInstance;
 
+    private static PendingIntent pendingIntent;
+
     @SuppressLint("StaticFieldLeak")
     public static volatile Context applicationContext;
     public static volatile NetworkInfo currentNetworkInfo;
     public static volatile Handler applicationHandler;
+    public static final CountDownLatch countDownLatch = new CountDownLatch(1);
 
     private static ConnectivityManager connectivityManager;
     private static volatile boolean applicationInited = false;
+    private static volatile boolean pluginLifecycleCallbacksRegistered = false;
     private static volatile  ConnectivityManager.NetworkCallback networkCallback;
     private static long lastNetworkCheckTypeTime;
     private static int lastKnownNetworkType = -1;
+    private static int pluginStartedActivities;
+    private static int pluginResumedActivities;
+    private static final long PLUGIN_LIFECYCLE_DISPATCH_DELAY_MS = 200L;
+    private static final Runnable pluginPauseEventRunnable = () -> PluginsController.getInstance().executeOnAppEvent(PluginsConstants.APP_PAUSE);
+    private static final Runnable pluginStopEventRunnable = () -> PluginsController.getInstance().executeOnAppEvent(PluginsConstants.APP_STOP);
 
     public static long startTime;
 
@@ -81,49 +110,72 @@ public class ApplicationLoader extends Application {
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
+        try {
+            applicationContext = getApplicationContext();
+        } catch (Throwable ignore) {
+        }
+        if (applicationContext == null) {
+            applicationContext = base;
+        }
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
+        BuildVars.loadLogsEnabled(applicationContext);
+        com.vortexgram.CrashLogger.install();
+        // Keep the default handler chain (plugin crash attribution, Crashlytics) alive for main-thread crashes.
+        final Thread.UncaughtExceptionHandler existingMainHandler = Thread.currentThread().getUncaughtExceptionHandler();
+        Thread.currentThread().setUncaughtExceptionHandler((thread, error) -> {
+            Log.e("nekox", "from " + thread.toString(), error);
+            if (existingMainHandler != null) {
+                existingMainHandler.uncaughtException(thread, error);
+            }
+        });
     }
 
     public static ILocationServiceProvider getLocationServiceProvider() {
         if (locationServiceProvider == null) {
-            locationServiceProvider = applicationLoaderInstance.onCreateLocationServiceProvider();
-            locationServiceProvider.init(applicationContext);
+            locationServiceProvider = new GoogleLocationProvider();
         }
         return locationServiceProvider;
     }
 
-    protected ILocationServiceProvider onCreateLocationServiceProvider() {
+    /*protected ILocationServiceProvider onCreateLocationServiceProvider() {
         return new GoogleLocationProvider();
-    }
+    }*/
 
     public static IMapsProvider getMapsProvider() {
         if (mapsProvider == null) {
-            mapsProvider = applicationLoaderInstance.onCreateMapsProvider();
+            if (NekoConfig.useOpenFreeMap.Bool()) {
+                mapsProvider = new MapLibreMapsProvider();
+            } else {
+                mapsProvider = new GoogleMapsProvider();
+            }
         }
         return mapsProvider;
     }
 
-    protected IMapsProvider onCreateMapsProvider() {
+    /*protected IMapsProvider onCreateMapsProvider() {
         return new GoogleMapsProvider();
-    }
+    }*/
 
     public static PushListenerController.IPushListenerServiceProvider getPushProvider() {
         if (pushProvider == null) {
-            pushProvider = applicationLoaderInstance.onCreatePushProvider();
+            pushProvider = PushListenerController.getProvider();
         }
         return pushProvider;
     }
 
-    protected PushListenerController.IPushListenerServiceProvider onCreatePushProvider() {
+    /*protected PushListenerController.IPushListenerServiceProvider onCreatePushProvider() {
         return PushListenerController.GooglePushListenerServiceProvider.INSTANCE;
-    }
+    }*/
 
     public static String getApplicationId() {
-        return applicationLoaderInstance.onGetApplicationId();
+        return BuildConfig.APPLICATION_ID;
     }
 
-    protected String onGetApplicationId() {
+    /*protected String onGetApplicationId() {
         return null;
-    }
+    }*/
 
     public static boolean isHuaweiStoreBuild() {
         return applicationLoaderInstance.isHuaweiBuild();
@@ -146,11 +198,11 @@ public class ApplicationLoader extends Application {
     }
 
     protected boolean isStandalone() {
-        return false;
+        return true;
     }
 
     protected boolean isBeta() {
-        return false;
+        return BuildConfig.DEBUG;
     }
 
     protected boolean isAndroidTestEnv() {
@@ -172,7 +224,7 @@ public class ApplicationLoader extends Application {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return new File("/data/data/org.telegram.messenger/files");
+        return new File("/data/data/" + BuildConfig.APPLICATION_ID + "/files");
     }
 
     public static File getFilesDirFixed(String child) {
@@ -234,6 +286,8 @@ public class ApplicationLoader extends Application {
             e.printStackTrace();
         }
 
+        LiteMode.registerBatteryReceiver();
+
         try {
             PowerManager pm = (PowerManager) ApplicationLoader.applicationContext.getSystemService(Context.POWER_SERVICE);
             isScreenOn = pm.isScreenOn();
@@ -245,7 +299,14 @@ public class ApplicationLoader extends Application {
         }
 
         SharedConfig.loadConfig();
+        NekoConfig.init();
+        NaConfig.init();
+        LastSeenHelper.preload();
+        ExteraConfig.init();
+        installPluginCrashHandler();
+        registerPluginLifecycleCallbacks();
         SharedPrefsHelper.init(applicationContext);
+        PluginsController.prepareNativeRuntimeEarly();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
@@ -258,11 +319,12 @@ public class ApplicationLoader extends Application {
             if (user != null) {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
         }
 
-        ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
-        app.initPushServices();
+        // init fcm
+        initPushServices();
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("app initied");
         }
@@ -273,6 +335,12 @@ public class ApplicationLoader extends Application {
             DownloadController.getInstance(a);
         }
         BillingController.getInstance().startConnection();
+        // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
+        // frame does not wait for it.
+        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(() -> {
+            org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
+            org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+        }), 3000);
     }
 
     public ApplicationLoader() {
@@ -288,22 +356,12 @@ public class ApplicationLoader extends Application {
 
         }
 
-        // VortexGram: record crashes to a file first, so a crash that happens
-        // during start-up is still captured.
-        try {
-            com.radolyn.ayugram.utils.AyuCrashLogger.install();
-        } catch (Throwable ignore) {
-        }
-
-        // VortexGram: load the settings now that there is a context. Anything
-        // that touched AyuConfig earlier left it on its defaults rather than
-        // throwing, and nothing else would have loaded it afterwards.
-        try {
-            com.radolyn.ayugram.AyuConfig.loadConfig();
-        } catch (Throwable ignore) {
-        }
-
         super.onCreate();
+
+        // The widget engine's isolated process has no files, network or accounts: none of the client starts there.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
 
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
@@ -352,6 +410,16 @@ public class ApplicationLoader extends Application {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    SimBindController.onAppForeground();
+                }
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                final boolean wasInBackground = isBackground();
+                super.onActivityStopped(activity);
+                if (!wasInBackground && isBackground()) {
+                    SimBindController.onAppBackground();
                 }
             }
         };
@@ -365,38 +433,194 @@ public class ApplicationLoader extends Application {
 
         applicationHandler = new Handler(applicationContext.getMainLooper());
 
-        AndroidUtilities.runOnUIThread(ApplicationLoader::startPushService);
+        ExteraConfig.loadConfig();
+        PluginsController.prepareNativeRuntimeEarly();
+
+        if (NekoConfig.useOpenFreeMap.Bool()) {
+            MapLibre.getInstance(applicationContext);
+        }
 
         LauncherIconController.tryFixLauncherIconIfNeeded();
         ProxyRotationController.init();
-
-        //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
-        //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
-        //}
+        ProxyPingController.init();
     }
+
+    private static void installPluginCrashHandler() {
+        if (!ExteraConfig.pluginsEngine) {
+            return;
+        }
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                String stackTrace = Log.getStackTraceString(error);
+                String crashedPluginId = null;
+                for (String pluginId : PluginsController.getInstance().plugins.keySet()) {
+                    if (stackTrace.contains(pluginId)) {
+                        crashedPluginId = pluginId;
+                    }
+                }
+                if (crashedPluginId != null) {
+                    PluginsController.markPendingSafeModeCrash(
+                            PluginsController.SafeModeReason.PLUGIN_CRASH, crashedPluginId);
+                }
+            } catch (Throwable ignore) {
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, error);
+            }
+        });
+    }
+
+    private static void registerPluginLifecycleCallbacks() {
+        if (pluginLifecycleCallbacksRegistered || applicationLoaderInstance == null) {
+            return;
+        }
+        pluginLifecycleCallbacksRegistered = true;
+        applicationLoaderInstance.registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(@NonNull Activity activity, @Nullable android.os.Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityStarted(@NonNull Activity activity) {
+                cancelPluginStopEvent();
+                pluginStartedActivities++;
+            }
+
+            @Override
+            public void onActivityResumed(@NonNull Activity activity) {
+                cancelPluginPauseEvent();
+                if (++pluginResumedActivities == 1) {
+                    PluginsController.getInstance().executeOnAppEvent(PluginsConstants.APP_RESUME);
+                }
+            }
+
+            @Override
+            public void onActivityPaused(@NonNull Activity activity) {
+                if (pluginResumedActivities > 0 && --pluginResumedActivities == 0) {
+                    schedulePluginPauseEvent();
+                }
+            }
+
+            @Override
+            public void onActivityStopped(@NonNull Activity activity) {
+                if (pluginStartedActivities > 0 && --pluginStartedActivities == 0) {
+                    schedulePluginStopEvent();
+                }
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull android.os.Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(@NonNull Activity activity) {
+            }
+        });
+    }
+
+    private static void cancelPluginPauseEvent() {
+        if (applicationHandler != null) {
+            applicationHandler.removeCallbacks(pluginPauseEventRunnable);
+        }
+    }
+
+    private static void cancelPluginStopEvent() {
+        if (applicationHandler != null) {
+            applicationHandler.removeCallbacks(pluginStopEventRunnable);
+        }
+    }
+
+    private static void schedulePluginPauseEvent() {
+        if (applicationHandler != null) {
+            applicationHandler.removeCallbacks(pluginPauseEventRunnable);
+            applicationHandler.postDelayed(pluginPauseEventRunnable, PLUGIN_LIFECYCLE_DISPATCH_DELAY_MS);
+        } else {
+            pluginPauseEventRunnable.run();
+        }
+    }
+
+    private static void schedulePluginStopEvent() {
+        if (applicationHandler != null) {
+            applicationHandler.removeCallbacks(pluginStopEventRunnable);
+            applicationHandler.postDelayed(pluginStopEventRunnable, PLUGIN_LIFECYCLE_DISPATCH_DELAY_MS);
+        } else {
+            pluginStopEventRunnable.run();
+        }
+    }
+
+    // Local Push Service, TFoss implementation
+
+    //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
+    //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
+    //}
 
     private final Runnable debugEverySecondChecks = () -> AndroidUtilities.runOnUIThread(() -> {
         NotificationCenter.sanitize();
     });
 
     public static void startPushService() {
-        // VortexGram: always keep the background connection service alive, for faster
-        // message delivery regardless of the notification setting or its default.
-        boolean enabled = true;
-        if (enabled) {
-            try {
-                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
-            } catch (Throwable ignore) {
+        Utilities.stageQueue.postRunnable(ApplicationLoader::startPushServiceInternal);
+    }
 
-            }
-        } else {
-            applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
+    private static void startPushServiceInternal() {
+        if (PushListenerController.getProvider().hasServices()) {
+            return;
         }
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(UserConfig.selectedAccount);
+        boolean enabled;
+        if (preferences.contains("pushService")) {
+            enabled = preferences.getBoolean("pushService", true);
+        } else {
+            enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", true);
+            SharedPreferences.Editor editor = preferences.edit();
+            editor.putBoolean("pushService", enabled);
+            editor.putBoolean("pushConnection", enabled);
+            editor.apply();
+            ConnectionsManager.getInstance(UserConfig.selectedAccount).setPushConnectionEnabled(enabled);
+        }
+        if (enabled) {
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    Log.d("TFOSS", "Starting push service...");
+                    if (NaConfig.INSTANCE.getPushServiceTypeInAppDialog().Bool()) {
+                        applicationContext.startForegroundService(new Intent(applicationContext, NotificationsService.class));
+                    } else {
+                        applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
+                    }
+
+                    Log.d("TFOSS", "Trying to start push service every 10 minutes");
+                    // Telegram-FOSS: unconditionally enable push service
+                    AlarmManager am = (AlarmManager) applicationContext.getSystemService(Context.ALARM_SERVICE);
+                    Intent i = new Intent(applicationContext, NotificationsService.class);
+                    pendingIntent = PendingIntent.getBroadcast(applicationContext, 0, i, PendingIntent.FLAG_IMMUTABLE);
+
+                    am.cancel(pendingIntent);
+                    am.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis(), 10 * 60 * 1000, pendingIntent);
+                } catch (Throwable e) {
+                    Log.e("TFOSS", "Failed to start push service");
+                }
+            });
+
+        } else AndroidUtilities.runOnUIThread(() -> {
+            applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
+
+            PendingIntent pintent = PendingIntent.getService(applicationContext, 0, new Intent(applicationContext, NotificationsService.class), PendingIntent.FLAG_MUTABLE);
+            AlarmManager alarm = (AlarmManager)applicationContext.getSystemService(Context.ALARM_SERVICE);
+            alarm.cancel(pintent);
+            if (pendingIntent != null) {
+                alarm.cancel(pendingIntent);
+            }
+        });
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
         try {
             LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
             AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
@@ -407,21 +631,28 @@ public class ApplicationLoader extends Application {
         }
     }
 
-    private void initPushServices() {
+    private static void initPushServices() {
         AndroidUtilities.runOnUIThread(() -> {
-            if (getPushProvider().hasServices()) {
-                getPushProvider().onRequestPushToken();
-            } else {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("No valid " + getPushProvider().getLogTitle() + " APK found.");
-                }
-                SharedConfig.pushStringStatus = "__NO_GOOGLE_PLAY_SERVICES__";
-                PushListenerController.sendRegistrationToServer(getPushProvider().getPushType(), null);
+            // The in-app service does not wait for the previous mode to be torn down
+            if (!getPushProvider().hasServices()) {
+                startPushService();
             }
+            PushListenerController.tearDownPreviousMode(() -> {
+                if (getPushProvider().hasServices()) {
+                    getPushProvider().onRequestPushToken();
+                } else {
+                    if (BuildVars.LOGS_ENABLED) {
+                        FileLog.d("No valid " + getPushProvider().getLogTitle() + " APK found.");
+                    }
+                    SharedConfig.pushStringStatus = "__NO_GOOGLE_PLAY_SERVICES__";
+                    PushListenerController.sendRegistrationToServer(getPushProvider().getPushType(), null);
+                    startPushService();
+                }
+            });
         }, 1000);
     }
 
-    private boolean checkPlayServices() {
+    /*private boolean checkPlayServices() {
         try {
             int resultCode = GooglePlayServicesUtil.isGooglePlayServicesAvailable(this);
             return resultCode == ConnectionResult.SUCCESS;
@@ -429,7 +660,7 @@ public class ApplicationLoader extends Application {
             FileLog.e(e);
         }
         return true;
-    }
+    }*/
 
     private static long lastNetworkCheck = -1;
     private static void ensureCurrentNetworkGet() {
@@ -659,11 +890,52 @@ public class ApplicationLoader extends Application {
     }
 
     public boolean openApkInstall(Activity activity, TLRPC.Document document) {
-        return false;
+        boolean exists = false;
+        try {
+            String fileName = FileLoader.getAttachFileName(document);
+            File f = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(document, true);
+            if (exists = f.exists()) {
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                if (Build.VERSION.SDK_INT >= 24) {
+                    intent.setDataAndType(FileProvider.getUriForFile(activity, ApplicationLoader.getApplicationId() + ".provider", f), "application/vnd.android.package-archive");
+                } else {
+                    intent.setDataAndType(Uri.fromFile(f), "application/vnd.android.package-archive");
+                }
+                try {
+                    activity.startActivityForResult(intent, 500);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        return exists;
+    }
+
+    @Nullable
+    public static Intent registerReceiverNotExported(@Nullable BroadcastReceiver receiver, IntentFilter filter) {
+        return ApplicationLoader.registerReceiverNotExported(ApplicationLoader.applicationContext, receiver, filter);
+    }
+
+    @Nullable
+    public static Intent registerReceiverNotExported(Context context, @Nullable BroadcastReceiver receiver, IntentFilter filter) {
+        if (SDK_INT < 33) {
+            return context.registerReceiver(receiver, filter);
+        } else {
+            return context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        }
     }
 
     public boolean showUpdateAppPopup(Context context, TLRPC.TL_help_appUpdate update, int account) {
-        return false;
+        try {
+            (new UpdateAppAlertDialog(context, update, account)).show();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        return true;
     }
 
     public boolean showCustomUpdateAppPopup(Context context, BetaUpdate update, int account) {
@@ -671,7 +943,7 @@ public class ApplicationLoader extends Application {
     }
 
     public IUpdateLayout takeUpdateLayout(Activity activity, ViewGroup sideMenuContainer) {
-        return null;
+        return new UpdateLayout(activity, sideMenuContainer);
     }
 
     public TLRPC.Update parseTLUpdate(int constructor) {

@@ -37,6 +37,8 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import java.util.Arrays;
 import java.util.Locale;
 
+import tw.nekomimi.nekogram.NekoConfig;
+
 public class DualCameraView extends CameraView {
 
     private boolean dualAvailable;
@@ -136,7 +138,7 @@ public class DualCameraView extends CameraView {
 
     private void log(boolean success) {
         final boolean vendor = DualCameraView.dualAvailableDefault(ApplicationLoader.applicationContext, false);
-        if (MessagesController.getInstance(UserConfig.selectedAccount).collectDeviceStats) {
+        if (MessagesController.getInstance(UserConfig.selectedAccount).config.collectDeviceStats.get()) {
             try {
                 TLRPC.TL_help_saveAppLog req = new TLRPC.TL_help_saveAppLog();
                 TLRPC.TL_inputAppEvent event = new TLRPC.TL_inputAppEvent();
@@ -240,7 +242,7 @@ public class DualCameraView extends CameraView {
                     if (tapTime > 0) {
                         this.dualToggleShape();
                         try {
-                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                            if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
                         } catch (Exception ignored) {}
                     }
                 }, ViewConfiguration.getLongPressTimeout());
@@ -611,7 +613,7 @@ public class DualCameraView extends CameraView {
 
     public static boolean roundDualAvailableDefault(Context context) {
         return (
-            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH &&
+            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE &&
             Camera.getNumberOfCameras() > 1 &&
             SharedConfig.allowPreparingHevcPlayers() &&
             context != null && context.getPackageManager().hasSystemFeature("android.hardware.camera.concurrent")

@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -9,26 +9,33 @@
 
 package com.radolyn.ayugram;
 
-import org.telegram.messenger.BuildVars;
+import tw.nekomimi.nekogram.NekoConfig;
 
 public class AyuConstants {
+
     public static final int DOCUMENT_TYPE_NONE = 0;
     public static final int DOCUMENT_TYPE_PHOTO = 1;
     public static final int DOCUMENT_TYPE_STICKER = 2;
     public static final int DOCUMENT_TYPE_FILE = 3;
-
-    public static final int MESSAGE_EDITED_NOTIFICATION = 6968;
-    public static final int MESSAGES_DELETED_NOTIFICATION = 6969;
-    public static final int ARCHIVED_DIALOGS_CHANGED = 6974;
+    public static final int DOCUMENT_TYPE_WEBPAGE = 4;
+    public static final int DOCUMENT_TYPE_STORY = 5;
 
     public static final int OPTION_HISTORY = 1338_01;
     public static final int OPTION_TTL = 1338_02;
-    public static final int OPTION_READ_UNTIL = 1338_03;
+    public static final int OPTION_READ_MESSAGE = 1338_03;
+    public static final int OPTION_TTL_SAVE = 1338_04;
 
-    public static String DEFAULT_DELETED_MARK = "🧹";
-    public static String DEFAULT_AYUSYNC_SERVER = BuildVars.isBetaApp() ? "ayusync-dev.radolyn.com:5000" : "ayusync.cloud";
+    public static final int MESSAGE_EDITED_NOTIFICATION = 6968;
+    public static final int MESSAGES_DELETED_NOTIFICATION = 6969;
+    public static final int DELETED_MEDIA_LOADED_NOTIFICATION = 6970;
 
-    public static String AYU_DATABASE = "ayu-data";
+    public static final int LAST_SEEN_PILL_FETCH = 6971;
 
-    public static String APP_NAME = "VortexGram";
+    /** 会话历史整体清空（含密聊 flush）归档完成，通知聊天界面给现存消息补删除标记。 */
+    public static final int HISTORY_FLUSHED_NOTIFICATION = 6972;
+
+    /** Not "ayu-data": earlier VortexGram versions left an incompatible file under that name, see LegacyImport. */
+    public static String AYU_DATABASE = "vortex-data";
+
+    public static String APP_NAME = NekoConfig.customSavePath.String();
 }

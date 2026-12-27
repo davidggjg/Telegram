@@ -20,7 +20,9 @@ import org.telegram.ui.Components.RLottieDrawable;
 import java.util.ArrayList;
 import java.util.HashMap;
 
-public class DownloadProgressIcon extends View implements NotificationCenter.NotificationCenterDelegate {
+import xyz.nextalone.nagram.NaConfig;
+
+public class DownloadProgressIcon extends View implements NotificationCenter.NotificationCenterDelegate, Theme.Colorable {
 
     Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     Paint paint2 = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -56,11 +58,22 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
         downloadDrawable.start();
     }
 
+    @Override
     public void updateColors() {
-        downloadDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon), PorterDuff.Mode.SRC_IN));
-        downloadCompleteDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon), PorterDuff.Mode.SRC));
+        if (downloadDrawable == null || downloadCompleteDrawable == null) {
+            return;
+        }
+        final int color = Theme.getColor(Theme.key_actionBarDefaultIcon);
+        if (color == lastIconColor && downloadDrawable.getColorFilter() != null) {
+            return; // every theme frame (Theme.Colorable): allocate filters only when the color changed
+        }
+        lastIconColor = color;
+        downloadDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+        downloadCompleteDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC));
         invalidate();
     }
+
+    private int lastIconColor;
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -120,7 +133,7 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
         }
 
         if (progress == 1f && !showCompletedIcon) {
-            if (downloadDrawable.getCurrentFrame() == 0) {
+            if (downloadDrawable.getCurrentFrame() == 0 || getAlpha() != 0) {
                 downloadCompleteDrawable.setCurrentFrame(0, false);
                 downloadCompleteDrawable.start();
                 showCompletedIcon = true;
@@ -129,6 +142,7 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
         canvas.restore();
         if (getAlpha() != 0) {
             wasDrawn = true;
+            updateProgress();
         }
     }
 
@@ -136,7 +150,7 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updateDownloadingListeners();
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.onDownloadingFilesChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.onDownloadingFilesChanged);
         downloadImageReceiver.onAttachedToWindow();
         downloadCompleteImageReceiver.onAttachedToWindow();
     }

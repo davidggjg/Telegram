@@ -23,6 +23,7 @@ import androidx.collection.MutableIntList;
 
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
+import org.telegram.ui.Components.AttachSheetDialog;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -62,6 +63,9 @@ public class NotificationCenter {
     public static final int contactsDidLoad = totalEvents++;
     public static final int contactsImported = totalEvents++;
     public static final int hasNewContactsToImport = totalEvents++;
+    public static final int channelNewsUpdated = totalEvents++;
+    public static final int newsSettingsUpdated = totalEvents++;
+    public static final int newsFeedRead = totalEvents++;
     public static final int chatDidCreated = totalEvents++;
     public static final int chatDidFailCreate = totalEvents++;
     public static final int chatInfoDidLoad = totalEvents++;
@@ -118,6 +122,20 @@ public class NotificationCenter {
     public static final int reloadHints = totalEvents++;
     public static final int reloadInlineHints = totalEvents++;
     public static final int reloadGuestBotHints = totalEvents++;
+    public static final int regexFiltersUpdated = totalEvents++;
+    public static final int loadedAiComposeTones = totalEvents++;
+    public static final int updatedChatbot = totalEvents++;
+    public static final int activeAccountChanged = totalEvents++;
+    public static final int proxyPingUpdated = totalEvents++;
+    public static final int dialogsUnreadPollVotesCounterChanged = totalEvents++;
+    public static final int memoryLeakFoundException = totalEvents++;
+    public static final int guardBotDecisionResult = totalEvents++;
+    public static final int webBrowserSettingsUpdate = totalEvents++;
+    public static final int pillStackSettingsChanged = totalEvents++;
+    public static final int pillStackLayoutChanged = totalEvents++;
+    public static final int servicesUpdated = totalEvents++;
+    public static final int communityPendingRequestsUpdate = totalEvents++;
+    public static final int communitySwitchedCollapsed = totalEvents++;
     public static final int reloadWebappsHints = totalEvents++;
     public static final int newDraftReceived = totalEvents++;
     public static final int recentDocumentsDidLoad = totalEvents++;
@@ -172,6 +190,13 @@ public class NotificationCenter {
     public static final int httpFileDidLoad = totalEvents++;
     public static final int httpFileDidFailedLoad = totalEvents++;
     public static final int didUpdateConnectionState = totalEvents++;
+    public static final int pluginsUpdated = totalEvents++;
+    public static final int pluginMenuItemsUpdated = totalEvents++;
+    public static final int pluginSettingsRegistered = totalEvents++;
+    public static final int pluginSettingsUnregistered = totalEvents++;
+    public static final int pluginIsNotResponding = totalEvents++;
+    public static final int pluginsPySdkInfoChanged = totalEvents++;
+
     public static final int fileUploaded = totalEvents++;
     public static final int fileUploadFailed = totalEvents++;
     public static final int fileUploadProgressChanged = totalEvents++;
@@ -181,7 +206,9 @@ public class NotificationCenter {
     public static final int filePreparingStarted = totalEvents++;
     public static final int fileNewChunkAvailable = totalEvents++;
     public static final int filePreparingFailed = totalEvents++;
+
     public static final int dialogsUnreadCounterChanged = totalEvents++;
+
     public static final int messagePlayingProgressDidChanged = totalEvents++;
     public static final int messagePlayingDidReset = totalEvents++;
     public static final int messagePlayingPlayStateChanged = totalEvents++;
@@ -195,10 +222,11 @@ public class NotificationCenter {
     public static final int recordPaused = totalEvents++;
     public static final int recordResumed = totalEvents++;
     public static final int screenshotTook = totalEvents++;
-    public static final int albumsDidLoad = totalEvents++;
+    public static final int beforeAudioDidSent = totalEvents++;
     public static final int audioDidSent = totalEvents++;
     public static final int audioRecordTooShort = totalEvents++;
     public static final int audioRouteChanged = totalEvents++;
+
     public static final int didStartedCall = totalEvents++;
     public static final int groupCallUpdated = totalEvents++;
     public static final int storyGroupCallUpdated = totalEvents++;
@@ -212,16 +240,26 @@ public class NotificationCenter {
     public static final int groupCallVisibilityChanged = totalEvents++;
     public static final int liveStoryUpdated = totalEvents++;
     public static final int liveStoryMessageUpdate = totalEvents++;
+
     public static final int appDidLogout = totalEvents++;
+
     public static final int configLoaded = totalEvents++;
+
     public static final int needDeleteDialog = totalEvents++;
+
     public static final int newEmojiSuggestionsAvailable = totalEvents++;
+
     public static final int themeUploadedToServer = totalEvents++;
     public static final int themeUploadError = totalEvents++;
+
     public static final int dialogFiltersUpdated = totalEvents++;
+    public static final int dialogFiltersUnreadOnlyChanged = totalEvents++;
+    public static final int dialogsReadKeptReleased = totalEvents++;
     public static final int filterSettingsUpdated = totalEvents++;
     public static final int suggestedFiltersLoaded = totalEvents++;
+
     public static final int updateBotMenuButton = totalEvents++;
+
     public static final int giftsToUserSent = totalEvents++;
     public static final int didStartedMultiGiftsSelector = totalEvents++;
     public static final int boostedChannelByUser = totalEvents++;
@@ -262,11 +300,13 @@ public class NotificationCenter {
     public static final int botStarsUpdated = totalEvents++;
     public static final int botStarsTransactionsLoaded = totalEvents++;
     public static final int channelStarsUpdated = totalEvents++;
+    public static final int webViewResolved = totalEvents++;
     public static final int updateAllMessages = totalEvents++;
     public static final int starGiftsLoaded = totalEvents++;
     public static final int starUserGiftsLoaded = totalEvents++;
     public static final int starUserGiftCollectionsLoaded = totalEvents++;
     public static final int starGiftSoldOut = totalEvents++;
+    public static final int onchainOfferBusyChanged = totalEvents++;
     public static final int updateStories = totalEvents++;
     public static final int botDownloadsUpdate = totalEvents++;
     public static final int channelSuggestedBotsUpdate = totalEvents++;
@@ -283,13 +323,11 @@ public class NotificationCenter {
     public static final int profileMusicUpdated = totalEvents++;
     public static final int updatedChatRanks = totalEvents++;
     public static final int joinedGroup = totalEvents++;
-    public static final int loadedAiComposeTones = totalEvents++;
-    public static final int updatedChatbot = totalEvents++;
     public static final int walletUpdate = totalEvents++;
     public static final int walletTransactionsUpdate = totalEvents++;
+    public static final int walletStakingUpdate = totalEvents++;
 
     //global
-    public static final int activeAccountChanged = totalEvents++;
     public static final int pushMessagesUpdated = totalEvents++;
     public static final int wallpapersDidLoad = totalEvents++;
     public static final int wallpapersNeedReload = totalEvents++;
@@ -338,7 +376,6 @@ public class NotificationCenter {
     public static final int attachMenuBotsDidLoad = totalEvents++;
     public static final int chatAvailableReactionsUpdated = totalEvents++;
     public static final int dialogsUnreadReactionsCounterChanged = totalEvents++;
-    public static final int dialogsUnreadPollVotesCounterChanged = totalEvents++;
     public static final int onDatabaseOpened = totalEvents++;
     public static final int onDownloadingFilesChanged = totalEvents++;
     public static final int onActivityResultReceived = totalEvents++;
@@ -378,15 +415,19 @@ public class NotificationCenter {
     public static final int botForumDraftUpdate = totalEvents++;
     public static final int botForumDraftDelete = totalEvents++;
     public static final int tlSchemeParseException = totalEvents++;
-    public static final int memoryLeakFoundException = totalEvents++;
     public static final int callTabsVisibleToggled = totalEvents++;
     public static final int contactsPermissionBadgeCheck = totalEvents++;
-    public static final int guardBotDecisionResult = totalEvents++;
-    public static final int webBrowserSettingsUpdate = totalEvents++;
-    public static final int communityPendingRequestsUpdate = totalEvents++;
-    public static final int communitySwitchedCollapsed = totalEvents++;
+    public static final int mainTabsLayoutChanged = totalEvents++;
+    public static final int aiChatStyleUpdated = totalEvents++; // args: dialogId
 
     public static boolean alreadyLogged;
+
+    // custom
+    public static final int updateLoginToken = totalEvents++;
+
+    // feed
+    public static final int feedNeedReload = totalEvents++;
+    public static final int feedTabVisibleToggled = totalEvents++;
 
     private final SparseArray<ArrayList<NotificationCenterDelegate>> observers = new SparseArray<>();
     private final SparseArray<ArrayList<NotificationCenterDelegate>> removeAfterBroadcast = new SparseArray<>();
@@ -575,8 +616,20 @@ public class NotificationCenter {
         return currentHeavyOperationFlags;
     }
 
+    /** Snapshot of the observers for this id, weakly registered ones unwrapped (collected ones skipped) */
     public ArrayList<NotificationCenterDelegate> getObservers(int id) {
-        return observers.get(id);
+        final ArrayList<NotificationCenterDelegate> objects = observers.get(id);
+        if (objects == null) {
+            return null;
+        }
+        final ArrayList<NotificationCenterDelegate> result = new ArrayList<>(objects.size());
+        for (int a = 0; a < objects.size(); a++) {
+            final NotificationCenterDelegate delegate = unwrap(objects.get(a));
+            if (delegate != null) {
+                result.add(delegate);
+            }
+        }
+        return result;
     }
 
     public void postNotificationNameOnUIThread(final int id, final Object... args) {
@@ -812,6 +865,7 @@ public class NotificationCenter {
     }
 
 
+
     public ObserversGroup createObserversGroup(NotificationCenterDelegate delegate) {
         return new ObserversGroupImpl(this, delegate);
     }
@@ -823,6 +877,79 @@ public class NotificationCenter {
     @Deprecated(since = "use createWeakObserversGroup or createObserversGroup")
     public void addObserver(NotificationCenterDelegate observer, int id) {
         addObserverInternal(observer, id);
+    }
+
+    /**
+     * Like {@link #addObserver}, but NotificationCenter keeps only a weak reference to the observer:
+     * once nothing else references it, it is dropped instead of being leaked.
+     * Use it for observers that are owned by something else for as long as they need notifications
+     * (views, fragments, sheets, their fields). Never for one-shot listeners that only NotificationCenter holds.
+     * Remove it with the regular {@link #removeObserver}.
+     */
+    public void addWeakObserver(NotificationCenterDelegate observer, int id) {
+        if (observer == null) {
+            return;
+        }
+        addObserverInternal(new WeakDelegate(this, observer), id);
+    }
+
+    /** NotificationCenter-owned wrapper of a weakly registered observer; equal to any wrapper of the same observer */
+    private static final class WeakDelegate implements NotificationCenterDelegate {
+        private final NotificationCenter center;
+        private final WeakReference<NotificationCenterDelegate> reference;
+        private final int hash;
+
+        private WeakDelegate(NotificationCenter center, NotificationCenterDelegate delegate) {
+            this.center = center;
+            this.reference = new WeakReference<>(delegate);
+            this.hash = System.identityHashCode(delegate);
+        }
+
+        @Override
+        public void didReceivedNotification(int id, int account, Object... args) {
+            final NotificationCenterDelegate delegate = reference.get();
+            if (delegate != null) {
+                delegate.didReceivedNotification(id, account, args);
+            } else {
+                center.removeObserverInternal(this, id);
+            }
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (this == o) return true;
+            if (!(o instanceof WeakDelegate)) return false;
+            final NotificationCenterDelegate delegate = reference.get();
+            return delegate != null && delegate == ((WeakDelegate) o).reference.get();
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+    }
+
+    private static NotificationCenterDelegate unwrap(NotificationCenterDelegate delegate) {
+        return delegate instanceof WeakDelegate ? ((WeakDelegate) delegate).reference.get() : delegate;
+    }
+
+    /** Whether the list already holds this observer, registered either strongly or weakly */
+    private static boolean containsObserver(ArrayList<NotificationCenterDelegate> objects, NotificationCenterDelegate observer) {
+        final NotificationCenterDelegate target = unwrap(observer);
+        if (target == null) {
+            return false;
+        }
+        if (objects instanceof UniqArrayList) {
+            // hash lookups: a WeakDelegate is equal to any other wrapper of the same observer
+            return objects.contains(target) || objects.contains(new WeakDelegate(null, target));
+        }
+        for (int a = 0, N = objects.size(); a < N; a++) {
+            final NotificationCenterDelegate o = objects.get(a);
+            if (target.equals(o) || o instanceof WeakDelegate && ((WeakDelegate) o).reference.get() == target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void addObserverInternal(NotificationCenterDelegate observer, int id) {
@@ -844,7 +971,7 @@ public class NotificationCenter {
         if (objects == null) {
             observers.put(id, (objects = createArrayForId(id)));
         }
-        if (objects.contains(observer)) {
+        if (containsObserver(objects, observer)) {
             return;
         }
         objects.add(observer);
@@ -866,6 +993,10 @@ public class NotificationCenter {
     }
 
     public void removeObserver(NotificationCenterDelegate observer, int id) {
+        removeObserverInternal(observer, id);
+    }
+
+    private void removeObserverInternal(NotificationCenterDelegate observer, int id) {
         if (BuildVars.DEBUG_VERSION) {
             if (Thread.currentThread() != ApplicationLoader.applicationHandler.getLooper().getThread()) {
                 throw new RuntimeException("removeObserver allowed only from MAIN thread");
@@ -882,7 +1013,27 @@ public class NotificationCenter {
         }
         ArrayList<NotificationCenterDelegate> objects = observers.get(id);
         if (objects != null) {
-            objects.remove(observer);
+            // the observer may be registered strongly or through its WeakDelegate wrapper
+            final NotificationCenterDelegate target = unwrap(observer);
+            if (objects instanceof UniqArrayList) {
+                objects.remove(observer);
+                if (target != null) {
+                    objects.remove(target);
+                    objects.remove(new WeakDelegate(null, target));
+                }
+                return;
+            }
+            for (int a = objects.size() - 1; a >= 0; a--) {
+                final NotificationCenterDelegate o = objects.get(a);
+                if (observer.equals(o)) {
+                    objects.remove(a);
+                } else if (o instanceof WeakDelegate) {
+                    final NotificationCenterDelegate referent = ((WeakDelegate) o).reference.get();
+                    if (referent == null || referent == target) {
+                        objects.remove(a);
+                    }
+                }
+            }
         }
     }
 
@@ -938,6 +1089,33 @@ public class NotificationCenter {
         }
     }
 
+    public Runnable listenGlobal(View view, final int id, final Utilities.Callback<Object[]> callback) {
+        if (view == null || callback == null) {
+            return () -> {};
+        }
+        final NotificationCenterDelegate delegate = (_id, account, args) -> {
+            if (_id == id) {
+                callback.run(args);
+            }
+        };
+        final View.OnAttachStateChangeListener viewListener = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View view) {
+                NotificationCenter.getGlobalInstance().addObserver(delegate, id);
+            }
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                NotificationCenter.getGlobalInstance().removeObserver(delegate, id);
+            }
+        };
+        view.addOnAttachStateChangeListener(viewListener);
+
+        return () -> {
+            view.removeOnAttachStateChangeListener(viewListener);
+            NotificationCenter.getGlobalInstance().removeObserver(delegate, id);
+        };
+    }
+
     public Runnable listen(View view, final int id, final Utilities.Callback<Object[]> callback) {
         if (view == null || callback == null) {
             return () -> {};
@@ -966,7 +1144,36 @@ public class NotificationCenter {
     }
 
     public static void listenEmojiLoading(View view) {
-        getGlobalInstance().listen(view, NotificationCenter.emojiLoaded, args -> view.invalidate());
+        getGlobalInstance().listenGlobal(view, NotificationCenter.emojiLoaded, args -> view.invalidate());
+    }
+
+    public void listenOnce(int id, Runnable callback) {
+        final NotificationCenterDelegate[] observer = new NotificationCenterDelegate[1];
+        observer[0] = (nid, account, args) -> {
+            if (nid == id && observer[0] != null) {
+                if (callback != null) {
+                    callback.run();
+                }
+                removeObserver(observer[0], id);
+                observer[0] = null;
+            }
+        };
+        addObserver(observer[0], id);
+    }
+
+    public void listenOnce(int id, Utilities.Callback3<Integer, Object[], Runnable> callback) {
+        final NotificationCenterDelegate[] observer = new NotificationCenterDelegate[1];
+        observer[0] = (nid, account, args) -> {
+            if (nid == id && observer[0] != null) {
+                if (callback != null) {
+                    callback.run(account, args, () -> {
+                        removeObserver(observer[0], id);
+                        observer[0] = null;
+                    });
+                }
+            }
+        };
+        addObserver(observer[0], id);
     }
 
     private class UniqArrayList<T> extends ArrayList<T> {
@@ -1056,6 +1263,12 @@ public class NotificationCenter {
 
             for (int N = list.size(), a = N - 1; a >= 0; a--) {
                 final NotificationCenterDelegate delegate = list.get(a);
+                if (delegate instanceof WeakDelegate) {
+                    if (((WeakDelegate) delegate).reference.get() == null) {
+                        list.remove(a);
+                    }
+                    continue;
+                }
                 if (delegate instanceof WeakObserversGroupImpl) {
                     continue;
                 }
@@ -1081,6 +1294,11 @@ public class NotificationCenter {
                 } else if (delegate instanceof BottomSheet) {
                     if (((BottomSheet) delegate).isDismissed()) {
                         FileLog.e("MEMORY_LEAK observer " + observerId + " with destroyed BottomSheet");
+                        list.remove(a);
+                    }
+                } else if (delegate instanceof AttachSheetDialog) {
+                    if (((AttachSheetDialog) delegate).isDismissed()) {
+                        FileLog.e("MEMORY_LEAK observer " + observerId + " with destroyed AttachSheetDialog");
                         list.remove(a);
                     }
                 } else {

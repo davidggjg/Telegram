@@ -129,7 +129,7 @@ void Connection::onReceivedData(NativeByteBuffer *buffer) {
             currentDatacenter->storeCurrentAddressAndPortNum();
             isTryingNextPort = false;
             if (connectionType == ConnectionTypeProxy) {
-                setTimeout(5);
+                setTimeout(10);
             } else if (connectionType == ConnectionTypePush) {
                 setTimeout(60 * 15);
             } else if (connectionType == ConnectionTypeUpload) {
@@ -274,6 +274,12 @@ void Connection::onReceivedData(NativeByteBuffer *buffer) {
 }
 
 void Connection::connect() {
+    if (ConnectionsManager::getInstance(currentDatacenter->instanceNum).engineMode) {
+        // Engine mode carries every session in the engine (ConnectionsManagerEngine.cpp): a tgnet socket here is a
+        // path that missed its engineMode guard.
+        if (LOGS_ENABLED) DEBUG_E("connection(%p, account%u, dc%u, type %d) not opened in engine mode", this, currentDatacenter->instanceNum, currentDatacenter->getDatacenterId(), connectionType);
+        return;
+    }
     if (waitForReconnectTimer) {
         return;
     }
@@ -366,7 +372,7 @@ void Connection::connect() {
     hasSomeDataSinceLastConnect = false;
     openConnection(hostAddress, hostPort, secret, ipv6 != 0, ConnectionsManager::getInstance(currentDatacenter->instanceNum).currentNetworkType);
     if (connectionType == ConnectionTypeProxy) {
-        setTimeout(5);
+        setTimeout(10);
     } else if (connectionType == ConnectionTypePush) {
         if (isTryingNextPort) {
             setTimeout(20);

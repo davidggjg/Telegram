@@ -30,6 +30,8 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.iv.RichEditor;
 
+import xyz.nextalone.nagram.NaConfig;
+
 import java.util.ArrayList;
 
 public class UniversalRecyclerView extends RecyclerListView {
@@ -427,22 +429,21 @@ public class UniversalRecyclerView extends RecyclerListView {
         }
     }
 
-    public void setSections() {
-        setSections(dp(12), dp(16), false);
-    }
-    public void setSections(boolean topPadding) {
-        setSections(dp(12), dp(16), topPadding);
-    }
     public void setSections(int padding, float roundRadius, boolean topPadding) {
         super.setSections(
             view -> {
                 if (view.getParent() != this) return false;
                 final ViewHolder viewHolder = getChildViewHolder(view);
-                return !UniversalAdapter.isShadow(viewHolder.getItemViewType());
+                if (viewHolder != null) {
+                    final UItem item = adapter == null ? null : adapter.getItem(viewHolder.getAdapterPosition());
+                    if (item != null && item.transparent) return false;
+                }
+                final int viewType = viewHolder.getItemViewType();
+                if (NaConfig.INSTANCE.getSectionsSeparatedHeaders().Bool() && UniversalAdapter.isHeader(viewType)) return false;
+                return !UniversalAdapter.isShadow(viewType);
             },
-            UniversalAdapter::isShadow,
+            viewType -> !(NaConfig.INSTANCE.getSectionsSeparatedHeaders().Bool() && UniversalAdapter.isHeader(viewType)) && !UniversalAdapter.isShadow(viewType),
             padding, roundRadius,
-            super::drawBackgroundRect,
             topPadding
         );
     }

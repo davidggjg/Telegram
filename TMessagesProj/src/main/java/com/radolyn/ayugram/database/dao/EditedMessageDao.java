@@ -1,5 +1,5 @@
 /*
- * This is the source code of VortexGram for Android.
+ * This is the source code of AyuGram for Android.
  *
  * We do not and cannot prevent the use of our code,
  * but be respectful and credit the original author.
@@ -30,12 +30,30 @@ public interface EditedMessageDao {
     @Query("SELECT EXISTS(SELECT * FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId = :messageId)")
     boolean hasAnyRevisions(long userId, long dialogId, long messageId);
 
-    @Query("SELECT COUNT(*) FROM editedmessage WHERE userId = :userId AND entityCreateDate > :fromDate")
-    int getSyncCount(long userId, long fromDate);
+    @Query("DELETE FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId")
+    void delete(long userId, long dialogId);
 
-    @Query("SELECT * FROM editedmessage WHERE userId = :userId AND entityCreateDate > :fromDate ORDER BY entityCreateDate LIMIT 50 OFFSET :offset")
-    List<EditedMessage> getForSync(long userId, long fromDate, int offset);
+    @Query("DELETE FROM editedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId IN (:messageIds)")
+    void deleteByDialogIdAndMessageIds(long userId, long dialogId, List<Integer> messageIds);
+
+    @Query("DELETE FROM editedmessage WHERE fakeId = :fakeId")
+    int deleteByFakeId(long fakeId);
+
+    @Query("SELECT mediaPath FROM editedmessage WHERE fakeId = :fakeId LIMIT 1")
+    String getMediaPathByFakeId(long fakeId);
+
+    @Query("UPDATE editedmessage SET mediaPath = NULL WHERE mediaPath = :mediaPath")
+    void clearMediaPath(String mediaPath);
+
+    @Query("UPDATE editedmessage SET mediaPath = NULL, documentType = 0 WHERE mediaPath IS NOT NULL")
+    void clearAllMediaPaths();
+
+    @Query("SELECT DISTINCT mediaPath FROM editedmessage WHERE mediaPath IS NOT NULL AND mediaPath != '' AND mediaPath != '/'")
+    List<String> getAllMediaPaths();
 
     @Insert
     void insert(EditedMessage revision);
+
+    @Query("SELECT COUNT(*) FROM editedmessage")
+    int getTotalCount();
 }

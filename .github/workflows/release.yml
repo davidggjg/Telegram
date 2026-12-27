@@ -1,109 +1,162 @@
 name: Build release APK
 
-# Manual only. Pushes are checked by compile.yml instead, so work in progress
-# does not spend half an hour producing an APK nobody asked for.
+# Manual only. Pushes are checked by compile.yml instead.
+#
+# build -> smoke test on an emulator -> publish. The APK is published only when
+# the smoke test passes. With apk_run_id the APK of an earlier run is tested and
+# published without building it again.
 on:
   workflow_dispatch:
+    inputs:
+      apk_run_id:
+        description: 'Use the APK of this earlier run instead of building'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   build:
+    if: inputs.apk_run_id == ''
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 350
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
-      CCACHE_MAXSIZE: "10G"
       CCACHE_HARDLINK: "true"
     steps:
-      # The native build needs every submodule, and since 13.1.1 two Java
-      # modules live in submodules too - settings.gradle fails without them.
+      # The native build with symbols and two ABIs needs the space.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/graalvm /usr/local/.ghcup \
+            /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Update packages
-        run: sudo apt-get update
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-          cache: 'gradle'
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
 
-      - name: Cache Gradle Build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/buildOutputCleanup/cache.properties
-          key: gradle-builds-${{ github.sha }}
-          restore-keys: |
-            gradle-builds
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache yasm nasm
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ccache
-          restore-keys: ccache
+          key: ccache-v13
+          max-size: 4G
 
-      # android-actions/setup-android fails on current runners: it tries to
-      # install the long-obsolete 'tools' package and aborts before Gradle runs.
-      # The runner image already ships an Android SDK, so use it directly.
-      - name: Setup Android SDK Tools
+      # android-actions/setup-android fails on current runners: it installs the
+      # obsolete 'tools' package. The runner image already ships an SDK.
+      - name: Install SDK packages
         run: |
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           yes | "$ANDROID_SDK_ROOT"/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           "$ANDROID_SDK_ROOT"/cmdline-tools/latest/bin/sdkmanager \
-            "platforms;android-35" "build-tools;35.0.0" \
-            "ndk;27.2.12479018" "cmake;3.22.1"
+            "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;27.2.12479018" "cmake;3.31.6"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" >> local.properties
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
 
-      - name: Prepare Environment
+      - name: Build
+        env:
+          COMMIT_ID: ${{ github.sha }}
         run: |
-          echo "Removing large packages"
-          sudo apt-get update
-          sudo apt-get remove -y '^llvm-.*'
-          sudo apt-get remove -y 'php.*'
-          sudo apt-get remove -y '^mongodb-.*'
-          sudo apt-get remove -y '^mysql-.*'
-          sudo apt-get remove -y azure-cli firefox mono-devel libgl1-mesa-dri
-          sudo apt-get autoremove -y
-          sudo apt-get clean
+          chmod +x gradlew
+          export BUILD_TIMESTAMP=$(date +%s)
+          ./gradlew :TMessagesProj:assembleNormalRelease --stacktrace
 
-          echo "Removing large directories"
-          sudo rm -rf /usr/share/dotnet/
-          sudo rm -rf /usr/local/graalvm/
-          sudo rm -rf /usr/local/.ghcup/
-          sudo rm -rf /usr/local/share/powershell
-          sudo rm -rf /usr/local/share/chromium
-          sudo rm -rf /usr/local/lib/node_modules
-          df -h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: TMessagesProj/build/outputs/apk/normal/release/*.apk
+          if-no-files-found: error
+          compression-level: 0
 
-          sudo apt-get install bison gcc make curl ninja-build ccache -y
+      # Needed to read crash logs of this build.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapping
+          path: TMessagesProj/build/outputs/mapping/normalRelease/mapping.txt
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+  smoke:
+    needs: build
+    if: always() && (needs.build.result == 'success' || inputs.apk_run_id != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Build with Gradle
-        run: ./gradlew :TMessagesProj_App:assembleAfatRelease
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+          run-id: ${{ inputs.apk_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # This image also runs ARM apps, so the very APK that people install is tested.
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          BIN="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
+          IMAGE='system-images;android-30;google_apis;x86_64'
+          yes | "$BIN/sdkmanager" --licenses > /dev/null || true
+          "$BIN/sdkmanager" platform-tools emulator "$IMAGE" > /dev/null
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
+          echo no | "$BIN/avdmanager" create avd -n smoke -k "$IMAGE" -d pixel_5
+          nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 6000 > emulator.log 2>&1 &
+          "$ANDROID_SDK_ROOT/platform-tools/adb" wait-for-device
+          timeout 300 bash -c 'until [ "$('"$ANDROID_SDK_ROOT"'/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+
+      - name: Smoke test
+        run: bash Tools/smoke/run.sh "$(ls -S apk/*.apk | head -1)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: smoke-out
+
+  publish:
+    needs: smoke
+    if: always() && needs.smoke.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+          run-id: ${{ inputs.apk_run_id || github.run_id }}
+          github-token: ${{ github.token }}
 
       # A workflow artifact downloads as a zip and needs a GitHub login, which
       # does not work on a phone. A release asset is a plain .apk.
-      - name: Publish the APK as a release
+      - name: Publish the APKs as a release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(find TMessagesProj_App/build/outputs/apk -name '*.apk' | head -1)
+          ls -l apk
+          VERSION=$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)
           TAG="vortexgram-${{ github.run_number }}"
-          gh release create "$TAG" "$APK" \
+          gh release create "$TAG" apk/*.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "VortexGram $TAG" \
-            --notes "Telegram 13.1.1 base. Built from ${{ github.ref_name }} at ${{ github.sha }}."
-
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: Release APK
-          path: TMessagesProj_App/build/outputs/apk/afat/release/*.apk
+            --title "VortexGram $VERSION ($TAG)" \
+            --notes "Based on NagramXF (GPL). Built from ${{ github.ref_name }} at ${{ github.sha }}."

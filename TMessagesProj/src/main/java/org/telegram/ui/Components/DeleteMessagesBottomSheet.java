@@ -8,6 +8,7 @@ import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_EXPANDABLE_S
 import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_ROUND_CHECKBOX;
 import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_SHADOW_COLLAPSE_BUTTON;
 import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_SWITCH;
+import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_TEXT;
 import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_USER_GROUP_CHECKBOX;
 import static org.telegram.ui.Components.UniversalAdapter.VIEW_TYPE_USER_CHECKBOX;
 
@@ -15,9 +16,12 @@ import android.content.SharedPreferences;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.LinearLayout;
 
 import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.radolyn.ayugram.utils.AyuState;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BotWebViewVibrationEffect;
@@ -36,11 +40,13 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_communities;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.CollapseTextCell;
 import org.telegram.ui.Cells.TextCheckCell2;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.LaunchActivity;
+import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
 import java.util.ArrayList;
@@ -68,12 +74,14 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
     private static final int ACTION_DELETE_ALL = 1;
     private static final int ACTION_DELETE_ALL_REACTIONS = 3;
     private static final int ACTION_BAN = 2;
+    private static final int ACTION_APPLY_IN_COMMON_GROUP = 100;
 
     private boolean monoforum;
     private Action report;
     private Action deleteAll;
     private Action deleteAllReactions;
     private Action banOrRestrict;
+    private Action applyInCommonGroup;
 
     private boolean[] banFilter;
     private boolean[] restrictFilter;
@@ -120,6 +128,8 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
     private static final int OPTION_DELETE_REACTIONS = 102;
     private static final int OPTION_BAN_FROM_COMMUNITY = 103;
     private static final int OPTION_BAN_FROM_COMMUNITY_INFO = 104;
+
+    private static final int RIGHT_DURATION = 200;
 
     private class Action {
         int type;
@@ -227,6 +237,8 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 } else {
                     title = isExpandable() ? getString(R.string.DeleteBanUsers) : formatString(R.string.DeleteBan, name);
                 }
+            } else if (type == ACTION_APPLY_IN_COMMON_GROUP) {
+                title = getString(R.string.DoActionsInCommonGroups);
             }
         }
 
@@ -275,6 +287,9 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
             setAllChecks(value, true);
         }
         void setAllChecks(boolean value, boolean notify) {
+            if (checks == null) {
+                return;
+            }
             Arrays.fill(checks, value);
             updateCounters();
             if (notify) {
@@ -296,6 +311,11 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                     action.accept(options.get(i), i);
                 }
             }
+        }
+
+        boolean checkOption(int i) {
+            if (i > totalCount || checks == null) return false;
+            return checks[i] && (filter == null || filter[i]);
         }
     }
 
@@ -420,13 +440,15 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
 //        if (prefs.getBoolean("delete_report", false)) {
 //            report.setAllChecks(true, false);
 //        }
-        deleteAll = new Action(ACTION_DELETE_ALL, actionParticipants);
+        final boolean canDeleteMessages = ChatObject.canUserDoAdminAction(inChat, ChatObject.ACTION_DELETE_MESSAGES);
+        deleteAll = new Action(ACTION_DELETE_ALL, canDeleteMessages ? actionParticipants : new ArrayList<>(0));
         deleteAllReactions = new Action(ACTION_DELETE_ALL_REACTIONS, actionParticipants);
         isSingleUsersMode = actionParticipants.size() == 1;
 //        if (prefs.getBoolean("delete_deleteAll", false)) {
 //            deleteAll.setAllChecks(true, false);
 //            onDeleteAllChanged();
 //        }
+        applyInCommonGroup = new Action(ACTION_APPLY_IN_COMMON_GROUP, actionParticipants);
 
         monoforum = ChatObject.isMonoForum(inChat);
 
@@ -491,6 +513,23 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
 
         adapter.update(false);
         actionBar.setTitle(getTitle());
+    }
+
+    public void toggleDefaultChecks(boolean[] checks) {
+        for (int a = 0; a < 4; a++) {
+            if (a == 0 && checks[a] && banOrRestrict != null) {
+                banOrRestrict.toggleAllChecks();
+            }
+            if (a == 1 && checks[a] && report != null) {
+                report.toggleAllChecks();
+            }
+            if (a == 2 && checks[a] && deleteAll != null) {
+                deleteAll.toggleAllChecks();
+            }
+            if (a == 3 && checks[a] && applyInCommonGroup != null) {
+                applyInCommonGroup.toggleAllChecks();
+            }
+        }
     }
 
     @Override
@@ -596,9 +635,17 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
         final int[] messageCount = {messages != null ? messages.size() : 0};
 
         if (participantMessageCounts != null && participantMessageCountsLoaded) {
-            deleteAll.forEachSelected((o, i) -> {
-                messageCount[0] += participantMessageCounts[i];
-            });
+            if (isSingleUsersMode) {
+                if (restrictUserDeleteAllMessages) {
+                    for (int count : participantMessageCounts) {
+                        messageCount[0] += count;
+                    }
+                }
+            } else {
+                deleteAll.forEachSelected((o, i) -> {
+                    messageCount[0] += participantMessageCounts[i];
+                });
+            }
         }
 
         return LocaleController.formatPluralString("DeleteOptionsTitle", messageCount[0]);
@@ -765,6 +812,7 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
             fillAction(items, deleteAll);
             fillAction(items, deleteAllReactions);
         }
+        fillAction(items, applyInCommonGroup);
         fillAction(items, banOrRestrict);
 
         boolean needGap = true;
@@ -874,6 +922,17 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 }
             }
 
+            if (banOrRestrict.checks[0] || restrict) {
+                String value;
+                if (bannedRights.until_date == 0 || Math.abs(bannedRights.until_date - System.currentTimeMillis() / 1000) > 10 * 365 * 24 * 60 * 60) {
+                    value = LocaleController.getString(R.string.UserRestrictionsUntilForever);
+                } else {
+                    value = LocaleController.formatDateForBan(bannedRights.until_date);
+                }
+
+                items.add(UItem.asButton(RIGHT_DURATION, LocaleController.getString(R.string.UserRestrictionsDuration), value));
+            }
+
             if (canRestrict) {
                 items.add(UItem.asShadowCollapseButton(1, getString(getRestrictToggleTextKey()))
                         .setCollapsed(!restrict)
@@ -958,6 +1017,8 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 onDeleteAllChanged();
             } else if (action == ACTION_BAN) {
                 banOrRestrict.toggleCheck(index);
+            } else if (action == ACTION_APPLY_IN_COMMON_GROUP) {
+                applyInCommonGroup.toggleCheck(index);
             }
         } else if (item.viewType == VIEW_TYPE_USER_GROUP_CHECKBOX || item.viewType == VIEW_TYPE_ROUND_CHECKBOX) {
             if (item.id == ACTION_REPORT) {
@@ -970,6 +1031,8 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 onDeleteAllChanged();
             } else if (item.id == ACTION_BAN) {
                 banOrRestrict.toggleAllChecks();
+            } else if (item.id == ACTION_APPLY_IN_COMMON_GROUP) {
+                applyInCommonGroup.toggleAllChecks();
             } else if (item.viewType == VIEW_TYPE_ROUND_CHECKBOX) {
                 if (item.locked) {
                     new AlertDialog.Builder(getContext())
@@ -1027,7 +1090,7 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                     onRestrictionsChanged();
                 } else if (item.id == OPTION_DELETE_MESSAGES) {
                     restrictUserDeleteAllMessages = !restrictUserDeleteAllMessages;
-                    updateTitleAnimated();
+                    onDeleteAllChanged();
                 } else if (item.id == OPTION_DELETE_REACTIONS) {
                     restrictUserDeleteAllReactions = !restrictUserDeleteAllReactions;
                     updateTitleAnimated();
@@ -1078,13 +1141,93 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
             saveScrollPosition();
             adapter.update(true);
             applyScrolledPosition(true);
-            updateTitleAnimated();
+            onDeleteAllChanged();
         } else if (item.viewType == VIEW_TYPE_SHADOW_COLLAPSE_BUTTON) {
             restrict = !restrict;
             banOrRestrict.setFilter(restrict ? restrictFilter : banFilter);
             adapter.update(true);
             onRestrictionsChanged();
+        }  else if (item.viewType == VIEW_TYPE_TEXT && item.id == RIGHT_DURATION) {
+            selectDate();
         }
+    }
+
+    private void selectDate() {
+        BottomSheet.Builder builder = new BottomSheet.Builder(getContext());
+        builder.setApplyTopPadding(false);
+
+        LinearLayout linearLayout = new LinearLayout(getContext());
+        linearLayout.setOrientation(LinearLayout.VERTICAL);
+
+        HeaderCell headerCell = new HeaderCell(getContext(), Theme.key_dialogTextBlue2, 23, 15, false);
+        headerCell.setHeight(47);
+        headerCell.setText(LocaleController.getString(R.string.UserRestrictionsDuration));
+        linearLayout.addView(headerCell);
+
+        LinearLayout linearLayoutInviteContainer = new LinearLayout(getContext());
+        linearLayoutInviteContainer.setOrientation(LinearLayout.VERTICAL);
+        linearLayout.addView(linearLayoutInviteContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        BottomSheet.BottomSheetCell[] buttons = new BottomSheet.BottomSheetCell[5];
+
+        for (int a = 0; a < buttons.length; a++) {
+            buttons[a] = new BottomSheet.BottomSheetCell(getContext(), 0);
+            buttons[a].setPadding(AndroidUtilities.dp(7), 0, AndroidUtilities.dp(7), 0);
+            buttons[a].setTag(a);
+            buttons[a].setBackgroundDrawable(Theme.getSelectorDrawable(false));
+            String text;
+            switch (a) {
+                case 0:
+                    text = LocaleController.getString(R.string.UserRestrictionsUntilForever);
+                    break;
+                case 1:
+                    text = LocaleController.formatPluralString("Days", 1);
+                    break;
+                case 2:
+                    text = LocaleController.formatPluralString("Weeks", 1);
+                    break;
+                case 3:
+                    text = LocaleController.formatPluralString("Months", 1);
+                    break;
+                case 4:
+                default:
+                    text = LocaleController.getString(R.string.UserRestrictionsCustom);
+                    break;
+            }
+            buttons[a].setTextAndIcon(text, 0);
+            linearLayoutInviteContainer.addView(buttons[a], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            buttons[a].setOnClickListener(v2 -> {
+                Integer tag = (Integer) v2.getTag();
+                switch (tag) {
+                    case 0:
+                        bannedRights.until_date = 0;
+                        adapter.update(true);
+                        break;
+                    case 1:
+                        bannedRights.until_date = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + 60 * 60 * 24;
+                        adapter.update(true);
+                        break;
+                    case 2:
+                        bannedRights.until_date = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + 60 * 60 * 24 * 7;
+                        adapter.update(true);
+                        break;
+                    case 3:
+                        bannedRights.until_date = ConnectionsManager.getInstance(currentAccount).getCurrentTime() + 60 * 60 * 24 * 30;
+                        adapter.update(true);
+                        break;
+                    case 4: {
+                        AlertsCreator.createDatePickerDialog(getContext(), LocaleController.getString(R.string.UserRestrictionsDuration), LocaleController.getString(R.string.Set), ConnectionsManager.getInstance(currentAccount).getCurrentTime(), (notify, scheduleDate, scheduleRepeatPeriod) -> {
+                            bannedRights.until_date = scheduleDate;
+                            adapter.update(true);
+                        });
+                        break;
+                    }
+                }
+                builder.getDismissRunnable().run();
+            });
+        }
+        builder.setCustomView(linearLayout);
+        builder.show();
     }
 
     private void performDelete() {
@@ -1118,9 +1261,15 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
             }
         } else {
             if (!supergroupMessageIds.isEmpty()) {
+                for (int i = 0; i < supergroupMessageIds.size(); i++) {
+                    AyuState.permitDeleteMessage(-inChat.id, supergroupMessageIds.get(i));
+                }
                 MessagesController.getInstance(currentAccount).deleteMessages(supergroupMessageIds, null, null, -inChat.id, topicId, false, mode);
             }
             if (!groupMessageIds.isEmpty()) {
+                for (int i = 0; i < groupMessageIds.size(); i++) {
+                    AyuState.permitDeleteMessage(mergeDialogId, groupMessageIds.get(i));
+                }
                 MessagesController.getInstance(currentAccount).deleteMessages(groupMessageIds, null, null, mergeDialogId, topicId, true, mode);
             }
         }
@@ -1149,6 +1298,7 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
         report.forEachSelected((participant, i) -> {
             final ArrayList<Integer> ids = messages.stream()
                     .filter(msg -> msg.messageOwner.peer_id != null && msg.messageOwner.peer_id.chat_id != -mergeDialogId)
+                    .filter(msg -> !msg.isAyuDeleted())
                     .filter(msg -> {
                         if (participant instanceof TLRPC.User) {
                             return msg.messageOwner.from_id.user_id == ((TLRPC.User) participant).id;
@@ -1167,6 +1317,9 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 req.id = ids.get(0);
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
             } else {
+                if (ids.isEmpty()) {
+                    return;
+                }
                 TLRPC.TL_channels_reportSpam req = new TLRPC.TL_channels_reportSpam();
                 req.channel = MessagesController.getInputChannel(inChat);
                 if (participant instanceof TLRPC.User) {
@@ -1178,7 +1331,6 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
             }
         });
-
 
         if (isSingleUsersMode) {
             deleteAll.forEach((participant, i) -> {
@@ -1219,6 +1371,46 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
                 }
             });
         }
+
+        applyInCommonGroup.forEachSelected((participant, i) -> {
+            if (participant instanceof TLRPC.User) {
+                boolean needBan = banOrRestrict.checkOption(i);
+                boolean needDelete = deleteAll.checkOption(i);
+                if (!needBan && !needDelete) {
+                    return;
+                }
+                TLRPC.User userFinal = (TLRPC.User) participant;
+                TLRPC.TL_messages_getCommonChats req = new TLRPC.TL_messages_getCommonChats();
+                req.user_id = MessagesController.getInstance(currentAccount).getInputUser(userFinal);
+                if (req.user_id instanceof TLRPC.TL_inputUserEmpty) {
+                    return;
+                }
+                req.limit = 100;
+                req.max_id = 0;
+                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+                    if (error != null) {
+                        return;
+                    }
+                    TLRPC.messages_Chats res = (TLRPC.messages_Chats) response;
+                    for (int j=0; j < res.chats.size(); j++) {
+                        TLRPC.Chat chat_ = res.chats.get(j);
+                        boolean canBan = ChatObject.canBlockUsers(chat_);
+                        boolean canDelete = ChatObject.canUserDoAdminAction(chat_, ChatObject.ACTION_DELETE_MESSAGES);
+                        if (canBan && needBan) {
+                            if (restrict) {
+                                TLRPC.TL_chatBannedRights rights = bannedRightsOr(bannedRights, participantsBannedRights.get(i));
+                                MessagesController.getInstance(currentAccount).setParticipantBannedRole(chat_.id, userFinal, null, rights, false, getBaseFragment());
+                            } else {
+                                MessagesController.getInstance(currentAccount).deleteParticipantFromChat(chat_.id, userFinal, null, false, false);
+                            }
+                        }
+                        if (canDelete && needDelete) {
+                            MessagesController.getInstance(currentAccount).deleteUserChannelHistory(chat_, userFinal, null, 0);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void savePreferences() {
@@ -1283,4 +1475,15 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
 
         performDelete();
     }
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        final int color = getThemedColor(Theme.key_windowBackgroundGray);
+        if (color != lastThemedBackgroundColor) { // setBackgroundColor allocates a color filter
+            lastThemedBackgroundColor = color;
+            setBackgroundColor(color);
+        }
+    }
+    private int lastThemedBackgroundColor;
 }

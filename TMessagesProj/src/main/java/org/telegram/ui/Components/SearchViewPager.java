@@ -13,6 +13,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.drawable.AnimatedVectorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
@@ -36,6 +37,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -50,6 +52,7 @@ import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.MenuDrawable;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Adapters.DialogsSearchAdapter;
 import org.telegram.ui.Adapters.FiltersView;
@@ -76,6 +79,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Set;
+
+import com.radolyn.ayugram.controllers.AyuGhostController;
+import xyz.nextalone.nagram.NaConfig;
 
 public class SearchViewPager extends ViewPagerFixed implements FilteredSearchView.UiCallback, NotificationCenter.NotificationCenterDelegate, IBlur3Capture {
 
@@ -117,6 +123,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     private @Nullable ImageView actionModeCloseView;
     private NumberTextView selectedMessagesCountTextView;
     private boolean isActionModeShowed;
+    private Drawable savedBackButtonDrawable;
     private HashMap<FilteredSearchView.MessageHashId, MessageObject> selectedFiles = new HashMap<>();
 
     private ArrayList<FiltersView.MediaFilterData> currentSearchFilters = new ArrayList<>();
@@ -127,11 +134,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     public final static int forwardItemId = 201;
     public final static int deleteItemId = 202;
     public final static int speedItemId = 203;
+    public final static int saveItemId = 204;
 
     private ActionBarMenuItem speedItem;
     private ActionBarMenuItem gotoItem;
     private ActionBarMenuItem forwardItem;
     private ActionBarMenuItem deleteItem;
+    private ActionBarMenuItem saveItem;
 
     private ActionBarMenu actionMode;
 
@@ -153,7 +162,6 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     ChatPreviewDelegate chatPreviewDelegate;
-    SizeNotifierFrameLayout fragmentView;
 
     private final int folderId;
     int animateFromCount = 0;
@@ -275,7 +283,6 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
             dialogsSearchAdapter.setFilterDialogIds(dialogIds);
         }
-        fragmentView = (SizeNotifierFrameLayout) fragment.getFragmentView();
 
         searchListView = new RecyclerListView(context) {
             @Override
@@ -843,6 +850,29 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         this.filteredSearchViewDelegate = filteredSearchViewDelegate;
     }
 
+    private void updateActionModeCloseView(boolean needCloseView) {
+        if (actionMode == null) {
+            return;
+        }
+        if (!needCloseView) {
+            if (actionModeCloseView != null) {
+                actionModeCloseView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (actionModeCloseView == null || actionModeCloseView.getParent() != actionMode) {
+            actionModeCloseView = new ImageView(getContext());
+            actionModeCloseView.setScaleType(ImageView.ScaleType.CENTER);
+            actionModeCloseView.setImageDrawable(new BackDrawable(true));
+            actionModeCloseView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarActionModeDefaultIcon), PorterDuff.Mode.MULTIPLY));
+            actionModeCloseView.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_actionBarActionModeDefaultSelector)));
+            actionModeCloseView.setOnClickListener(v -> hideActionMode());
+            actionMode.addView(actionModeCloseView, 0, LayoutHelper.createLinear(54, 54, 0f, Gravity.CENTER_VERTICAL));
+        } else {
+            actionModeCloseView.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void showActionMode(boolean show) {
         if (isActionModeShowed == show) {
             return;
@@ -850,40 +880,49 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         if (show && parent.getActionBar().isActionModeShowed()) {
             return;
         }
+        boolean hasMenuDrawable = parent.getActionBar().getBackButton() != null && parent.getActionBar().getBackButton().getDrawable() instanceof MenuDrawable;
+        boolean needCloseView = parent.hasMainTabs || hasMenuDrawable;
         if (show && !parent.getActionBar().actionModeIsExist(actionModeTag)) {
             actionMode = parent.getActionBar().createActionMode(true, actionModeTag);
+            actionModeCloseView = null;
             // actionMode.setBackgroundColor(Color.TRANSPARENT);
             // actionMode.drawBlur = false;
 
-            if (parent.hasMainTabs) {
+            if (needCloseView) {
                 actionModeCloseView = new ImageView(getContext());
                 actionModeCloseView.setScaleType(ImageView.ScaleType.CENTER);
                 actionModeCloseView.setImageDrawable(new BackDrawable(true));
-                actionModeCloseView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarActionModeDefaultIcon), PorterDuff.Mode.MULTIPLY));
-                actionModeCloseView.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_actionBarActionModeDefaultSelector)));
+                ThemeBind.colorFilter(actionModeCloseView, Theme.key_actionBarActionModeDefaultIcon, PorterDuff.Mode.MULTIPLY);
+                ThemeBind.selectorBackground(actionModeCloseView, Theme.createSelectorDrawable(Theme.getColor(Theme.key_actionBarActionModeDefaultSelector)), null, ThemeBind.of(Theme.key_actionBarActionModeDefaultSelector));
                 actionModeCloseView.setOnClickListener(v -> hideActionMode());
                 actionMode.addView(actionModeCloseView, LayoutHelper.createLinear(54, 54, 0f, Gravity.CENTER_VERTICAL));
             }
 
-            selectedMessagesCountTextView = new NumberTextView(actionMode.getContext());
+            selectedMessagesCountTextView = new ThemedNumberTextView(actionMode.getContext());
             selectedMessagesCountTextView.setTextSize(18);
             selectedMessagesCountTextView.setTypeface(AndroidUtilities.bold());
-            selectedMessagesCountTextView.setTextColor(Theme.getColor(Theme.key_actionBarActionModeDefaultIcon));
-            actionMode.addView(selectedMessagesCountTextView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f, parent.hasMainTabs ? 18 : 72, 0, 0, 0));
+            ThemeBind.custom((ThemedNumberTextView) selectedMessagesCountTextView, 101, Theme.key_actionBarActionModeDefaultIcon, null, ThemedNumberTextView::getAppliedColor, ThemedNumberTextView::setAppliedColor);
+            actionMode.addView(selectedMessagesCountTextView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f, needCloseView ? 18 : 72, 0, 0, 0));
             selectedMessagesCountTextView.setOnTouchListener((v, event) -> true);
 
+            saveItem = actionMode.addItemWithWidth(saveItemId, R.drawable.msg_download, AndroidUtilities.dp(54), getString(R.string.SaveToDownloads));
             speedItem = actionMode.addItemWithWidth(speedItemId, R.drawable.avd_speed, AndroidUtilities.dp(54), getString(R.string.AccDescrPremiumSpeed));
-            speedItem.getIconView().setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarActionModeDefaultIcon), PorterDuff.Mode.SRC_IN));
+            if (speedItem.getIconView() != null) {
+                ThemeBind.colorFilter(speedItem.getIconView(), Theme.key_actionBarActionModeDefaultIcon, PorterDuff.Mode.SRC_IN);
+            }
+            speedItem.setVisibility(View.GONE);
             gotoItem = actionMode.addItemWithWidth(gotoItemId, R.drawable.msg_message, AndroidUtilities.dp(54), getString(R.string.AccDescrGoToMessage));
-            forwardItem = actionMode.addItemWithWidth(forwardItemId, R.drawable.msg_forward, AndroidUtilities.dp(54), getString(R.string.Forward));
+            forwardItem = actionMode.addItemWithWidth(forwardItemId, R.drawable.msg_forward_noquote, AndroidUtilities.dp(54), getString(R.string.Forward));
             deleteItem = actionMode.addItemWithWidth(deleteItemId, R.drawable.msg_delete, AndroidUtilities.dp(54), getString(R.string.Delete));
         }
+        updateActionModeCloseView(needCloseView);
         if (selectedMessagesCountTextView != null) {
             boolean isForumSearch = dialogsSearchAdapter != null && dialogsSearchAdapter.delegate != null && dialogsSearchAdapter.delegate.getSearchForumDialogId() != 0;
-            ((MarginLayoutParams) selectedMessagesCountTextView.getLayoutParams()).leftMargin = AndroidUtilities.dp((parent.hasMainTabs ? 18 : 72) + (isForumSearch ? 56 : 0));
+            ((MarginLayoutParams) selectedMessagesCountTextView.getLayoutParams()).leftMargin = AndroidUtilities.dp((needCloseView ? 18 : 72) + (isForumSearch ? 56 : 0));
             selectedMessagesCountTextView.setLayoutParams(selectedMessagesCountTextView.getLayoutParams());
         }
-        if (parent.getActionBar().getBackButton() != null && parent.getActionBar().getBackButton().getDrawable() instanceof MenuDrawable) {
+        if (hasMenuDrawable) {
+            savedBackButtonDrawable = parent.getActionBar().getBackButton().getDrawable();
             BackDrawable backDrawable = new BackDrawable(false);
             parent.getActionBar().setBackButtonDrawable(backDrawable);
             backDrawable.setColorFilter(null);
@@ -893,12 +932,16 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             AndroidUtilities.hideKeyboard(parent.getParentActivity().getCurrentFocus());
             parent.getActionBar().showActionMode();
             selectedMessagesCountTextView.setNumber(selectedFiles.size(), false);
-            speedItem.setVisibility(isSpeedItemVisible() ? View.VISIBLE : View.GONE);
+            speedItem.setVisibility(/*isSpeedItemVisible() ? View.VISIBLE : */View.GONE);
             gotoItem.setVisibility(View.VISIBLE);
             forwardItem.setVisibility(View.VISIBLE);
             deleteItem.setVisibility(View.VISIBLE);
         } else {
             parent.getActionBar().hideActionMode();
+            if (savedBackButtonDrawable != null) {
+                parent.getActionBar().setBackButtonDrawable(savedBackButtonDrawable);
+                savedBackButtonDrawable = null;
+            }
             selectedFiles.clear();
             for (int i = 0; i < getChildCount(); i++) {
                 if (getChildAt(i) instanceof FilteredSearchView) {
@@ -958,9 +1001,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             AlertDialog alertDialog = builder.show();
             TextView button = (TextView) alertDialog.getButton(DialogInterface.BUTTON_POSITIVE);
             if (button != null) {
-                button.setTextColor(Theme.getColor(Theme.key_text_RedBold));
+                ThemeBind.textColor(button, Theme.key_text_RedBold);
             }
-
+        } else if (id == saveItemId) {
+            handleSaveFiles();
         } else if (id == speedItemId) {
             if (!isSpeedItemVisible()) {
                 return;
@@ -993,9 +1037,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     for (int a = 0; a < dids.size(); a++) {
                         long did = dids.get(a).dialogId;
                         if (message != null) {
-                            AccountInstance.getInstance(currentAccount).getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(message.toString(), did, null, null, null, true, null, null, null, true, 0, 0, null, false));
+                            AccountInstance.getInstance(currentAccount).getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(message.toString(), did, null, null, null, true, null, null, null, !AyuGhostController.getInstance(UserConfig.selectedAccount).isSendWithoutSound(), 0, 0, null, false));
                         }
-                        AccountInstance.getInstance(currentAccount).getSendMessagesHelper().sendMessage(fmessages, did, false,false, true, 0, 0);
+                        AccountInstance.getInstance(currentAccount).getSendMessagesHelper().sendMessage(fmessages, did, false,false, !AyuGhostController.getInstance(UserConfig.selectedAccount).isSendWithoutSound(), 0, 0);
                     }
                     fragment1.finishFragment();
                 } else {
@@ -1068,7 +1112,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         if (selectedFiles.containsKey(hashId)) {
             selectedFiles.remove(hashId);
         } else {
-            if (selectedFiles.size() >= 100) {
+            if (selectedFiles.size() >= 1000) {
                 return;
             }
             selectedFiles.put(hashId, message);
@@ -1081,14 +1125,14 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                 gotoItem.setVisibility(selectedFiles.size() == 1 ? View.VISIBLE : View.GONE);
             }
             if (speedItem != null) {
-                boolean visible = isSpeedItemVisible();
+                /*boolean visible = isSpeedItemVisible();
                 int v = visible ? View.VISIBLE : View.GONE;
                 if (speedItem.getVisibility() != v) {
                     speedItem.setVisibility(v);
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         AnimatedVectorDrawable drawable = (AnimatedVectorDrawable) speedItem.getIconView().getDrawable();
-                        drawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarActionModeDefaultIcon), PorterDuff.Mode.SRC_IN));
+                        ThemeBind.drawableColorFilter(this, drawable, Theme.key_actionBarActionModeDefaultIcon, PorterDuff.Mode.SRC_IN);
                         if (visible) {
                             drawable.start();
                         } else {
@@ -1099,7 +1143,20 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                             }
                         }
                     }
+                }*/
+            }
+            if (saveItem != null) {
+                boolean canShowSave = true;
+                for (MessageObject m : selectedFiles.values()) {
+                    if (m != null && !m.isDownloadingFile) {
+                        canShowSave = false;
+                        break;
+                    }
+                    if (m != null && m.getDocument() == null) {
+                        canShowSave = false;
+                    }
                 }
+                saveItem.setVisibility(canShowSave ? View.VISIBLE : View.GONE);
             }
             if (deleteItem != null) {
                 boolean canShowDelete = true;
@@ -1197,43 +1254,31 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }, Theme.key_actionBarActionModeDefaultIcon));
     }
 
+    /** NumberTextView remembering its text color, so that a ThemeBind binding can follow theme changes */
+    private static class ThemedNumberTextView extends NumberTextView {
+        private int appliedColor; // no initializer: may be set from the super constructor
+
+        public ThemedNumberTextView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setTextColor(int value) {
+            super.setTextColor(value);
+            appliedColor = value;
+        }
+
+        private static int getAppliedColor(ThemedNumberTextView view) {
+            return view.appliedColor;
+        }
+
+        private static void setAppliedColor(ThemedNumberTextView view, int color) {
+            view.setTextColor(color);
+        }
+    }
+
     public void updateColors() {
-        for (int i = 0; i < getChildCount(); i++) {
-            if (getChildAt(i) instanceof FilteredSearchView) {
-                RecyclerListView recyclerListView = ((FilteredSearchView) getChildAt(i)).recyclerListView;
-                int count = recyclerListView.getChildCount();
-                for (int a = 0; a < count; a++) {
-                    View child = recyclerListView.getChildAt(a);
-                    if (child instanceof DialogCell) {
-                        ((DialogCell) child).update(0);
-                    }
-                }
-            }
-        }
-        int n = viewsByType.size();
-        for (int i = 0; i < n; i++) {
-            View v = viewsByType.valueAt(i);
-            if (v instanceof FilteredSearchView) {
-                RecyclerListView recyclerListView = ((FilteredSearchView) v).recyclerListView;
-                int count = recyclerListView.getChildCount();
-                for (int a = 0; a < count; a++) {
-                    View child = recyclerListView.getChildAt(a);
-                    if (child instanceof DialogCell) {
-                        ((DialogCell) child).update(0);
-                    }
-                }
-            }
-        }
-        if (noMediaFiltersSearchView != null) {
-            RecyclerListView recyclerListView = noMediaFiltersSearchView.recyclerListView;
-            int count = recyclerListView.getChildCount();
-            for (int a = 0; a < count; a++) {
-                View child = recyclerListView.getChildAt(a);
-                if (child instanceof DialogCell) {
-                    ((DialogCell) child).update(0);
-                }
-            }
-        }
+        // DialogCells in the search lists are Theme.Colorable: the theme dispatcher recolors them
         if (postsSearchContainer != null) {
             postsSearchContainer.updateColors();
         }
@@ -1453,7 +1498,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     @Override
     protected void invalidateBlur() {
-        fragmentView.invalidateBlur();
+        parent.invalidateGlass();
     }
 
     BlurredBackgroundDrawableViewFactory blurredBackgroundDrawableFactory;
@@ -1469,7 +1514,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public void showDownloads() {
-        setPosition((expandedPublicPosts ? 1 : 0) + 5);
+        setPosition((expandedPublicPosts ? 1 : 0) + (UserConfig.getInstance(currentAccount).isPremium() ? 5 : 4));
     }
 
     public int getPositionForType(int initialSearchType) {
@@ -1550,7 +1595,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
             items.add(new Item(CHANNELS_TYPE));
             items.add(new Item(BOTS_TYPE));
-            items.add(new Item(POSTS_TYPE));
+            if (UserConfig.getInstance(currentAccount).isPremium()) items.add(new Item(POSTS_TYPE));
             if (!showOnlyDialogsAdapter) {
                 Item item = new Item(FILTER_TYPE);
                 item.filterIndex = 0;
@@ -1625,7 +1670,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                 downloadsContainer.recyclerListView.addEdgeEffectListener(SearchViewPager.this::invalidateBlur);
                 downloadsContainer.setUiCallback(SearchViewPager.this);
                 return downloadsContainer;
-            } else if (viewType == 6) {
+            } else if (viewType == 6 && UserConfig.getInstance(currentAccount).isPremium()) {
                 return postsSearchContainer;
             } else {
                 FilteredSearchView filteredSearchView = new FilteredSearchView(parent);
@@ -1701,5 +1746,15 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         if (dialogsSearchAdapter != null) {
             dialogsSearchAdapter.resetFilter();
         }
+    }
+
+    private void handleSaveFiles() {
+        ArrayList<MessageObject> messageObjects = new ArrayList<>(selectedFiles.values());
+        hideActionMode();
+        MediaController.saveFilesFromMessages(getContext(), AccountInstance.getInstance(currentAccount), messageObjects, (count) -> {
+            if (count > 0 && getContext() != null) {
+                BulletinFactory.of(parent).createDownloadBulletin(BulletinFactory.FileType.UNKNOWNS, count, parent.getResourceProvider()).show();
+            }
+        });
     }
 }

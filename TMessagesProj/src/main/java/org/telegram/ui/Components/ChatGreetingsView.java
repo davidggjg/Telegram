@@ -41,6 +41,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.Premium.PremiumButtonView;
 import org.telegram.ui.Components.Premium.StarParticlesView;
 import org.telegram.ui.LaunchActivity;
@@ -49,7 +50,9 @@ import org.telegram.ui.Stories.recorder.HintView2;
 
 import java.util.Locale;
 
-public class ChatGreetingsView extends LinearLayout {
+import tw.nekomimi.nekogram.NekoConfig;
+
+public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
 
     private TLRPC.Document preloadedGreetingsSticker;
     private TextView titleView;
@@ -63,6 +66,7 @@ public class ChatGreetingsView extends LinearLayout {
     public BackupImageView nextStickerToSendView;
     private final Theme.ResourcesProvider resourcesProvider;
     boolean wasDraw;
+    boolean showSticker = !NekoConfig.dontSendGreetingSticker.Bool();
 
     public ChatGreetingsView(Context context, TLRPC.User user, int currentAccount, TLRPC.Document sticker, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -160,7 +164,7 @@ public class ChatGreetingsView extends LinearLayout {
             }
             premiumTextView.setText(text);
             premiumTextView.setMaxWidth(HintView2.cutInFancyHalf(premiumTextView.getText(), premiumTextView.getPaint()));
-            premiumTextView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
+            ThemeBind.textColor(premiumTextView, Theme.key_chat_serviceText, resourcesProvider);
             premiumTextView.setLineSpacing(dp(2f), 1f);
             if (premiumButtonView == null) {
                 premiumButtonView = new TextView(getContext()) {
@@ -216,7 +220,7 @@ public class ChatGreetingsView extends LinearLayout {
                 ScaleStateListAnimator.apply(premiumButtonView);
             }
             premiumButtonView.setText(buttonText);
-            premiumButtonView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
+            ThemeBind.textColor(premiumButtonView, Theme.key_chat_serviceText, resourcesProvider);
             premiumButtonView.setOnClickListener(onButtonClick);
         }
         updateLayout();
@@ -234,7 +238,7 @@ public class ChatGreetingsView extends LinearLayout {
                 }
             }
         } else {
-            addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 20, 6, 20, 6));
+            addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 20, showSticker ? 6 : -4, 20, 6));
             addView(descriptionView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 20, 6, 20, 6));
             addView(stickerContainer, LayoutHelper.createLinear(112, 112, Gravity.CENTER_HORIZONTAL, 16, 10, 16, 16));
         }
@@ -403,9 +407,14 @@ public class ChatGreetingsView extends LinearLayout {
         return String.format(Locale.US, "%d_%d", w, h);
     }
 
-    private void updateColors() {
-        titleView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
-        descriptionView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
+    @Override
+    public void updateColors() {
+        if (titleView != null) {
+            titleView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
+        }
+        if (descriptionView != null) {
+            descriptionView.setTextColor(getThemedColor(Theme.key_chat_serviceText));
+        }
     }
 
     public void setListener(Listener listener) {
@@ -426,9 +435,10 @@ public class ChatGreetingsView extends LinearLayout {
         }
         stickerToSendView.setVisibility(View.VISIBLE);
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        if (getMeasuredHeight() > MeasureSpec.getSize(heightMeasureSpec) && !preview) {
+        if ((!showSticker || getMeasuredHeight() > MeasureSpec.getSize(heightMeasureSpec)) && !preview) {
             descriptionView.setVisibility(View.GONE);
             stickerToSendView.setVisibility(View.GONE);
+            stickerContainer.setVisibility(View.GONE);
         } else {
             if (!preview) {
                 descriptionView.setVisibility(View.VISIBLE);
@@ -524,7 +534,7 @@ public class ChatGreetingsView extends LinearLayout {
 
     public static void showPremiumSheet(Context context, int currentAccount, long dialogId, Theme.ResourcesProvider resourcesProvider) {
         BottomSheet sheet = new BottomSheet(context, false, resourcesProvider);
-        sheet.fixNavigationBar(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
+        sheet.fixNavigationBarKey(Theme.key_dialogBackground);
 
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -535,7 +545,7 @@ public class ChatGreetingsView extends LinearLayout {
         imageView.setAnimation(R.raw.large_message_lock, 80, 80);
         imageView.playAnimation();
         imageView.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
-        imageView.setBackground(Theme.createCircleDrawable(dp(80), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)));
+        ThemeBind.fillBackground(imageView, Theme.createCircleDrawable(dp(80), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
         layout.addView(imageView, LayoutHelper.createLinear(80, 80, Gravity.CENTER_HORIZONTAL, 0, 16, 0, 16));
 
         final boolean premiumLocked = MessagesController.getInstance(currentAccount).premiumFeaturesBlocked();
@@ -543,14 +553,14 @@ public class ChatGreetingsView extends LinearLayout {
         TextView headerView = new TextView(context);
         headerView.setTypeface(AndroidUtilities.bold());
         headerView.setGravity(Gravity.CENTER);
-        headerView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+        ThemeBind.textColor(headerView, Theme.key_dialogTextBlack, resourcesProvider);
         headerView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         headerView.setText(LocaleController.getString(premiumLocked ? R.string.PremiumMessageHeaderLocked : R.string.PremiumMessageHeader));
         layout.addView(headerView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 12, 0, 12, 0));
 
         TextView descriptionView = new TextView(context);
         descriptionView.setGravity(Gravity.CENTER);
-        descriptionView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+        ThemeBind.textColor(descriptionView, Theme.key_dialogTextBlack, resourcesProvider);
         descriptionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         String username = "";
         if (dialogId > 0) {

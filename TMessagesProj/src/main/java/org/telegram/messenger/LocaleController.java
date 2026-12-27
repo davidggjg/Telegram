@@ -18,8 +18,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.icu.text.RelativeDateTimeFormatter;
 import android.os.Build;
+import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -44,24 +46,35 @@ import org.telegram.ui.Stars.StarsController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.Vector;
 import org.telegram.ui.RestrictedLanguagesSelectActivity;
+import org.telegram.ui.Stars.StarsController;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Currency;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.TimeZone;
+
+import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.shamsicalendar.PersianDate;
+import xyz.nextalone.nagram.NaConfig;
+import com.radolyn.ayugram.utils.LastSeenHelper;
 
 public class LocaleController {
 
@@ -87,7 +100,7 @@ public class LocaleController {
                         lang = "en";
                     }
                     lang = lang.toLowerCase();
-                    formatterDay = createFormatter(lang.toLowerCase().equals("ar") || lang.toLowerCase().equals("ko") ? locale : Locale.US, is24HourFormat ? getStringInternal("formatterDay24H", R.string.formatterDay24H) : getStringInternal("formatterDay12H", R.string.formatterDay12H), is24HourFormat ? "HH:mm" : "h:mm a");
+                    formatterDay = createFormatter(lang.toLowerCase().equals("ar") || lang.toLowerCase().equals("ko") ? locale : Locale.US, (is24HourFormat ? getStringInternal("formatterDay24H", R.string.formatterDay24H) : getStringInternal("formatterDay12H", R.string.formatterDay12H)).replace(":mm", NekoConfig.showSeconds.Bool() ? ":mm:ss" : ":mm"), (is24HourFormat ? "HH:mm" : "h:mm a").replace(":mm", NekoConfig.showSeconds.Bool() ? ":mm:ss" : ":mm"));
                 }
             }
         }
@@ -123,7 +136,7 @@ public class LocaleController {
                         lang = "en";
                     }
                     lang = lang.toLowerCase();
-                    formatterConstDay = createFormatter(lang.toLowerCase().equals("ar") || lang.toLowerCase().equals("ko") ? locale : Locale.US, is24HourFormat ? "HH:mm" : "h:mm a", is24HourFormat ? "HH:mm" : "h:mm a");
+                    formatterConstDay = createFormatter(lang.toLowerCase().equals("ar") || lang.toLowerCase().equals("ko") ? locale : Locale.US, (is24HourFormat ? "HH:mm" : "h:mm a").replace(":mm", NekoConfig.showSeconds.Bool() ? ":mm:ss" : ":mm"), (is24HourFormat ? "HH:mm" : "h:mm a").replace(":mm", NekoConfig.showSeconds.Bool() ? ":mm:ss" : ":mm"));
                 }
             }
         }
@@ -409,7 +422,7 @@ public class LocaleController {
 
     private HashMap<String, PluralRules> allRules = new HashMap<>();
 
-    private Locale currentLocale;
+    public Locale currentLocale;
     private Locale systemDefaultLocale;
     private PluralRules currentPluralRules;
     private LocaleInfo currentLocaleInfo;
@@ -422,6 +435,8 @@ public class LocaleController {
     private HashMap<String, String> currencyValues;
     private HashMap<String, String> translitChars;
     private HashMap<String, String> ruTranslitChars;
+
+    public static boolean usePersianCalendar = NekoConfig.usePersianCalendar.Bool();
 
     private class TimeZoneChangedReceiver extends BroadcastReceiver {
         @Override
@@ -915,7 +930,7 @@ public class LocaleController {
 
     public void checkForcePatchLangpack(int currentAccount, Runnable ifDone) {
         String lng = LocaleController.getCurrentLanguageName();
-        boolean shouldPatch = MessagesController.getInstance(currentAccount).checkResetLangpack > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
+        boolean shouldPatch = MessagesController.getInstance(currentAccount).config.checkResetLangpack.get() > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
         if (shouldPatch) {
             patching = true;
             reloadCurrentRemoteLocale(currentAccount, null, true, () -> AndroidUtilities.runOnUIThread(() -> {
@@ -1001,6 +1016,47 @@ public class LocaleController {
         }
         result.append(variantCode);
         return result.toString();
+    }
+
+    private static final String LEGACY_LANGUAGE_SUGGESTION_KEY = "language_showed2";
+    private static final String SEEN_LANGUAGE_SUGGESTIONS_KEY = "language_suggestions_seen";
+
+    public static String normalizeLanguageSuggestion(String code) {
+        return code == null ? "" : code.trim().replace('_', '-').toLowerCase(Locale.ROOT);
+    }
+
+    private static HashSet<String> getSeenLanguageSuggestions(SharedPreferences preferences) {
+        HashSet<String> seen = new HashSet<>(preferences.getStringSet(SEEN_LANGUAGE_SUGGESTIONS_KEY, Collections.emptySet()));
+        String legacyCode = preferences.getString(LEGACY_LANGUAGE_SUGGESTION_KEY, null);
+        if (legacyCode != null) {
+            String code = normalizeLanguageSuggestion(legacyCode);
+            if (!code.isEmpty()) {
+                seen.add(code);
+            }
+            preferences.edit().putStringSet(SEEN_LANGUAGE_SUGGESTIONS_KEY, new HashSet<>(seen))
+                    .remove(LEGACY_LANGUAGE_SUGGESTION_KEY).apply();
+        }
+        return seen;
+    }
+
+    public static boolean hasSeenLanguageSuggestion(String code) {
+        return getSeenLanguageSuggestions(MessagesController.getGlobalMainSettings()).contains(normalizeLanguageSuggestion(code));
+    }
+
+    public static void markLanguageSuggestionSeen(String code) {
+        String normalizedCode = normalizeLanguageSuggestion(code);
+        if (normalizedCode.isEmpty()) {
+            return;
+        }
+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+        HashSet<String> seen = getSeenLanguageSuggestions(preferences);
+        if (seen.add(normalizedCode)) {
+            preferences.edit().putStringSet(SEEN_LANGUAGE_SUGGESTIONS_KEY, seen).apply();
+        }
+    }
+
+    public static SharedPreferences.Editor clearLanguageSuggestionHistory(SharedPreferences.Editor editor) {
+        return editor.remove(LEGACY_LANGUAGE_SUGGESTION_KEY).remove(SEEN_LANGUAGE_SUGGESTIONS_KEY);
     }
 
     public static String getLocaleAlias(String code) {
@@ -1134,7 +1190,7 @@ public class LocaleController {
             }
         }
         editor.putString("unofficial", stringBuilder.toString());
-        editor.commit();
+        editor.apply();
     }
 
     public boolean deleteLanguage(LocaleInfo localeInfo, int currentAccount) {
@@ -1207,18 +1263,19 @@ public class LocaleController {
     }
 
     private HashMap<String, String> getLocaleFileStrings(File file) {
-        return getLocaleFileStrings(file, false);
+        return getLocaleFileStrings(file, false, false, true);
     }
 
-    private HashMap<String, String> getLocaleFileStrings(File file, boolean preserveEscapes) {
+    // on a parse error returns the strings read so far, or null with nullOnError, so a partial file
+    // is never merged or saved over a good one; setReloadFlag is false off the UI thread
+    private HashMap<String, String> getLocaleFileStrings(File file, boolean preserveEscapes, boolean nullOnError, boolean setReloadFlag) {
         FileInputStream stream = null;
-        reloadLastFile = false;
-        FileLog.d("getLocaleFileStrings: reloadLastFile = false");
+        HashMap<String, String> stringMap = null;
         try {
             if (!file.exists()) {
                 return new HashMap<>();
             }
-            HashMap<String, String> stringMap = new HashMap<>(10_000);
+            stringMap = new HashMap<>(10_000);
             XmlPullParser parser = Xml.newPullParser();
             //AndroidUtilities.copyFile(file, new File(ApplicationLoader.applicationContext.getExternalFilesDir(null), "locale10.xml"));
             stream = new FileInputStream(file);
@@ -1240,13 +1297,13 @@ public class LocaleController {
                         if (value != null) {
                             value = value.trim();
                             if (preserveEscapes) {
-                                value = value.replace("<", "&lt;").replace(">", "&gt;").replace("'", "\\'").replace("& ", "&amp; ");
+                                value = escapeXmlText(value, false);
                             } else {
                                 value = value.replace("\\n", "\n");
                                 value = value.replace("\\", "");
                                 String old = value;
                                 value = value.replace("&lt;", "<");
-                                if (!reloadLastFile && !value.equals(old)) {
+                                if (setReloadFlag && !reloadLastFile && !value.equals(old)) {
                                     reloadLastFile = true;
                                     FileLog.d("getLocaleFileStrings: value != old, reloadLastFile = true;");
                                 }
@@ -1275,8 +1332,13 @@ public class LocaleController {
                 AndroidUtilities.copyFile(file, new File(filesDir, file.getName()));
             } catch (Exception e2) {}
             FileLog.e(e);
-            FileLog.d("getLocaleFileStrings: error, reloadLastFile = true;");
-            reloadLastFile = true;
+            if (setReloadFlag) {
+                FileLog.d("getLocaleFileStrings: error, reloadLastFile = true;");
+                reloadLastFile = true;
+            }
+            if (nullOnError) {
+                return null;
+            }
         } finally {
             try {
                 if (stream != null) {
@@ -1286,7 +1348,17 @@ public class LocaleController {
                 FileLog.e(e);
             }
         }
-        return new HashMap<>();
+        return stringMap != null ? stringMap : new HashMap<>();
+    }
+
+    private static boolean hasMalformedCopy(File file) {
+        return file != null && new File(new File(ApplicationLoader.getFilesDirFixed(), "malformed_locales"), file.getName()).exists();
+    }
+
+    private static void deleteMalformedCopy(File file) {
+        if (file != null) {
+            new File(new File(ApplicationLoader.getFilesDirFixed(), "malformed_locales"), file.getName()).delete();
+        }
     }
 
     public int applyLanguage(LocaleInfo localeInfo, boolean override, boolean init, final int currentAccount) {
@@ -1346,19 +1418,25 @@ public class LocaleController {
             } else {
                 newLocale = new Locale(args[0], args[1]);
             }
+            if ("zh".equals(newLocale.getLanguage()) && newLocale.getCountry().isEmpty() && localeInfo.shortName != null) {
+                if (localeInfo.shortName.startsWith("zh_hant") || localeInfo.shortName.contains("taiwan")) {
+                    newLocale = new Locale("zh", "TW");
+                }
+            }
             if (override) {
                 languageOverride = localeInfo.shortName;
 
                 SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                 SharedPreferences.Editor editor = preferences.edit();
                 editor.putString("language", localeInfo.getKey());
-                editor.commit();
+                editor.apply();
             }
             if (pathToFile == null) {
                 localizationExternal = Localization.EMPTY;
                 localizationExternalSize = 0;
             } else if (!fromFile) {
                 HashMap<String, String> localeValues;
+                reloadLastFile = false;
                 localeValues = getLocaleFileStrings(hasBase ? localeInfo.getPathToBaseFile() : localeInfo.getPathToFile());
                 if (hasBase) {
                     localeValues.putAll(getLocaleFileStrings(localeInfo.getPathToFile()));
@@ -1392,6 +1470,11 @@ public class LocaleController {
             ApplicationLoader.applicationContext.getResources().updateConfiguration(config, ApplicationLoader.applicationContext.getResources().getDisplayMetrics());
             changingConfiguration = false;
             FileLog.d("applyLanguage: reloadLastFile=" + reloadLastFile + " force=" + force + " isLoadingRemote=" + isLoadingRemote);
+            if (init && !isLoadingRemote && (localeInfo.isRemote() || localeInfo.isUnofficial()) && (hasMalformedCopy(pathToFile) || hasBase && hasMalformedCopy(pathToBaseFile))) {
+                // a previous parse error may have left the file with only part of the strings
+                FileLog.d("reload locale because it was malformed before " + pathToFile);
+                reloadLastFile = true;
+            }
             if (reloadLastFile || !isLoadingRemote && !force && shouldReinstallLangpack(localeInfo.shortName)) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("reload locale because one of file is corrupted " + pathToFile + " " + pathToBaseFile + " reloadLastFile=" + reloadLastFile + " isLoadingRemote=" + isLoadingRemote + " force=" + force);
@@ -1638,6 +1721,12 @@ public class LocaleController {
             }
         } catch (Exception e) {
             FileLog.e(e);
+            if (res != 0) {
+                // a broken language pack string (bad placeholders): show the built-in one instead of LOC_ERR
+                try {
+                    return String.format(ApplicationLoader.applicationContext.getString(res), args);
+                } catch (Exception ignore) {}
+            }
             return "LOC_ERR: " + key;
         }
     }
@@ -1707,6 +1796,8 @@ public class LocaleController {
             } else {
                 return String.format("%s %s", LocaleController.formatPluralString("Weeks", days / 7), LocaleController.formatPluralString("Days", days % 7));
             }
+        } else if (ttl >= 60 * 60 * 24 * 365 && ttl % (60 * 60 * 24 * 365) == 0) {
+            return LocaleController.formatPluralString("Years", ttl / 60 / 60 / 24 / 365);
         } else {
             return LocaleController.formatPluralString("Months", ttl / 60 / 60 / 24 / 30);
         }
@@ -2084,12 +2175,25 @@ public class LocaleController {
             calendar.setTimeInMillis(System.currentTimeMillis());
             int currentYear = calendar.get(Calendar.YEAR);
             date *= 1000;
+            PersianDate persianDate = null;
+            if (usePersianCalendar) {
+                persianDate = new PersianDate(date);
+            }
 
             calendar.setTimeInMillis(date);
             if (checkYear && currentYear == calendar.get(Calendar.YEAR) || !checkYear && Math.abs(System.currentTimeMillis() - date) < 31536000000L) {
-                return getInstance().getChatDate().format(date);
+                if (usePersianCalendar && persianDate != null) {
+                    return persianDate.getPersianMonthDay();
+                } else {
+                    return getInstance().getChatDate().format(date);
+                }
+            } else {
+                if (usePersianCalendar && persianDate != null) {
+                    return persianDate.getPersianNormalDate();
+                } else {
+                    return getInstance().getChatFullDate().format(date);
+                }
             }
-            return getInstance().getChatFullDate().format(date);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -2470,15 +2574,27 @@ public class LocaleController {
             rightNow.setTimeInMillis(date);
             int dateDay = rightNow.get(Calendar.DAY_OF_YEAR);
             int dateYear = rightNow.get(Calendar.YEAR);
+            PersianDate persianDate = null;
+            if (usePersianCalendar) {
+                persianDate = new PersianDate(date);
+            }
 
             if (dateDay == day && year == dateYear) {
                 return getInstance().getFormatterDay().format(new Date(date));
             } else if (dateDay + 1 == day && year == dateYear) {
                 return LocaleController.formatString(R.string.YesterdayAtFormatted, getInstance().getFormatterDay().format(new Date(date)));
             } else if (Math.abs(System.currentTimeMillis() - date) < 31536000000L) {
-                return LocaleController.formatString(R.string.formatDateAtTime, getInstance().getChatDateShort().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                if (usePersianCalendar && persianDate != null) {
+                    return LocaleController.formatString(R.string.formatDateAtTime, persianDate.getPersianMonthDay(), getInstance().formatterDay.format(new Date(date)));
+                } else {
+                    return LocaleController.formatString(R.string.formatDateAtTime, getInstance().getChatDateShort().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                }
             } else {
-                return LocaleController.formatString(R.string.formatDateAtTime, getInstance().getChatFullDate().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                if (usePersianCalendar && persianDate != null) {
+                    return LocaleController.formatString(R.string.formatDateAtTime, persianDate.getPersianNormalDate(), getInstance().formatterDay.format(new Date(date)));
+                } else {
+                    return LocaleController.formatString(R.string.formatDateAtTime, getInstance().getChatFullDate().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                }
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -2608,6 +2724,10 @@ public class LocaleController {
             int dateDay = rightNow.get(Calendar.DAY_OF_YEAR);
             int dateYear = rightNow.get(Calendar.YEAR);
             int dateHour = rightNow.get(Calendar.HOUR_OF_DAY);
+            PersianDate persianDate = null;
+            if (usePersianCalendar) {
+                persianDate = new PersianDate(date);
+            }
 
             if (dateDay == day && year == dateYear) {
                 return LocaleController.formatString(R.string.LastSeenFormatted, LocaleController.formatString("TodayAtFormatted", R.string.TodayAtFormatted, getInstance().getFormatterDay().format(new Date(date))));
@@ -2630,11 +2750,21 @@ public class LocaleController {
                     return LocaleController.formatString(R.string.LastSeenFormatted, LocaleController.formatString("YesterdayAtFormatted", R.string.YesterdayAtFormatted, getInstance().getFormatterDay().format(new Date(date))));
                 }
             } else if (Math.abs(System.currentTimeMillis() - date) < 31536000000L) {
-                String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, getInstance().getFormatterDayMonth().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
-                return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                if (usePersianCalendar && persianDate != null) {
+                    String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, persianDate.getPersianMonthDay(), getInstance().getFormatterDay().format(new Date(date)));
+                    return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                } else {
+                    String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, getInstance().getFormatterDayMonth().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                    return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                }
             } else {
-                String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, getInstance().getFormatterYear().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
-                return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                if (usePersianCalendar && persianDate != null) {
+                    String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, persianDate.getPersianNormalDate(), getInstance().getFormatterDay().format(new Date(date)));
+                    return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                } else {
+                    String format = LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, getInstance().getFormatterYear().format(new Date(date)), getInstance().getFormatterDay().format(new Date(date)));
+                    return LocaleController.formatString("LastSeenDateFormatted", R.string.LastSeenDateFormatted, format);
+                }
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -2845,6 +2975,8 @@ public class LocaleController {
                     return getInstance().getFormatterDay().format(new Date(date));
                 } else if (dayDiff > -7 && dayDiff <= -1) {
                     return getInstance().getFormatterWeek().format(new Date(date));
+                } else if (usePersianCalendar) {
+                    return new PersianDate(date).getPersianMonthDay();
                 } else {
                     return getInstance().getFormatterDayMonth().format(new Date(date));
                 }
@@ -2856,6 +2988,12 @@ public class LocaleController {
     }
 
     public static String formatShortNumber(int number, int[] rounded) {
+        if (NekoConfig.disableNumberRounding.Bool()) {
+            if (rounded != null) {
+                rounded[0] = number;
+            }
+            return String.valueOf(number);
+        }
         StringBuilder K = new StringBuilder();
         int lastDec = 0;
         int KCount = 0;
@@ -2951,23 +3089,144 @@ public class LocaleController {
                 if (user.status.expires == -1) {
                     return getString("Invisible", R.string.Invisible);
                 } else if (user.status.expires == -100 || user.status.expires == -1000) {
-                    return getString("Lately", R.string.Lately);
+                    return LastSeenHelper.getFormattedLastSeenOrDefault(user, madeShorter, getString(R.string.Lately));
+                    // return getString("Lately", R.string.Lately);
                 } else if (user.status.expires == -101 || user.status.expires == -1001) {
-                    return getString("WithinAWeek", R.string.WithinAWeek);
+                    return LastSeenHelper.getFormattedLastSeenOrDefault(user, madeShorter, getString(R.string.WithinAWeek));
+                    // return getString("WithinAWeek", R.string.WithinAWeek);
                 } else if (user.status.expires == -102 || user.status.expires == -1002) {
-                    return getString("WithinAMonth", R.string.WithinAMonth);
+                    return LastSeenHelper.getFormattedLastSeenOrDefault(user, madeShorter, getString(R.string.WithinAMonth));
+                    // return getString("WithinAMonth", R.string.WithinAMonth);
                 } else {
-                    return formatDateOnline(user.status.expires, madeShorter);
+                    int savedLastSeen = LastSeenHelper.getLastSeen(user.id);
+                    int effectiveLastSeen = Math.max(user.status.expires, savedLastSeen);
+                    if (NaConfig.INSTANCE.getRelativeLastSeen().Bool()) {
+                        String relative = formatRelativeLastSeen(effectiveLastSeen);
+                        if (relative != null) {
+                            return relative;
+                        }
+                    }
+                    return formatDateOnline(effectiveLastSeen, madeShorter);
                 }
             }
         }
     }
 
-    private String escapeString(String str) {
-        if (str.contains("[CDATA")) {
-            return str;
+    /**
+     * "5 minutes ago" style text for a saved last-seen timestamp; null when the timestamp is not
+     * usable so the caller falls back to the absolute date.
+     */
+    private static String formatRelativeLastSeen(int timestamp) {
+        final int now = ConnectionsManager.getInstance(UserConfig.selectedAccount).getCurrentTime();
+        if (timestamp <= 0 || now <= 0 || timestamp > now + 60) {
+            return null;
         }
-        return str.replace("<", "&lt;").replace(">", "&gt;").replace("& ", "&amp; ");
+        final int delta = now - timestamp;
+        final String unit;
+        if (delta < 60) {
+            unit = formatPluralString("Seconds", Math.max(1, delta));
+        } else if (delta < 3600) {
+            unit = formatPluralString("Minutes", delta / 60);
+        } else if (delta < 86400) {
+            unit = formatPluralString("Hours", delta / 3600);
+        } else if (delta < 604800) {
+            unit = formatPluralString("Days", delta / 86400);
+        } else if (delta < 2592000) {
+            unit = formatPluralString("Weeks", delta / 604800);
+        } else if (delta < 31536000) {
+            unit = formatPluralString("Months", delta / 2592000);
+        } else {
+            unit = formatPluralString("Years", delta / 31536000);
+        }
+        return formatString(R.string.AyuLastSeenAgo, unit);
+    }
+
+    private String escapeString(String str) {
+        return escapeXmlText(str, true);
+    }
+
+    // makes str safe as xml element text; with fromServer, CDATA sections and valid entity
+    // references are kept as they are, so these strings read back the same as before
+    private static String escapeXmlText(String str, boolean fromServer) {
+        final int length = str.length();
+        StringBuilder builder = null;
+        for (int i = 0; i < length; i++) {
+            final char c = str.charAt(i);
+            String replacement = null;
+            int skip = 0;
+            if (c == '<') {
+                if (fromServer && str.startsWith("<![CDATA[", i)) {
+                    final int end = str.indexOf("]]>", i + 9);
+                    if (end >= 0) {
+                        skip = end + 3 - i - 1;
+                    } else {
+                        replacement = "&lt;";
+                    }
+                } else {
+                    replacement = "&lt;";
+                }
+            } else if (c == '>') {
+                replacement = "&gt;";
+            } else if (c == '&') {
+                if (!fromServer || !isXmlReference(str, i)) {
+                    replacement = "&amp;";
+                }
+            } else if (Character.isHighSurrogate(c) && i + 1 < length && Character.isLowSurrogate(str.charAt(i + 1))) {
+                skip = 1;
+            } else if (!isXmlChar(c)) {
+                replacement = "";
+            }
+            if (replacement != null && builder == null) {
+                builder = new StringBuilder(length + 16);
+                builder.append(str, 0, i);
+            }
+            if (builder != null) {
+                if (replacement != null) {
+                    builder.append(replacement);
+                } else {
+                    builder.append(str, i, i + skip + 1);
+                }
+            }
+            i += skip;
+        }
+        return builder != null ? builder.toString() : str;
+    }
+
+    private static boolean isXmlChar(int c) {
+        return c == 0x9 || c == 0xA || c == 0xD || c >= 0x20 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
+    }
+
+    private static boolean isXmlReference(String str, int ampersand) {
+        final int end = str.indexOf(';', ampersand + 1);
+        if (end < 0 || end - ampersand > 9) {
+            return false;
+        }
+        final String name = str.substring(ampersand + 1, end);
+        switch (name) {
+            case "amp":
+            case "lt":
+            case "gt":
+            case "quot":
+            case "apos":
+                return true;
+        }
+        if (name.length() < 2 || name.charAt(0) != '#') {
+            return false;
+        }
+        final boolean hex = name.charAt(1) == 'x';
+        final int start = hex ? 2 : 1;
+        if (start >= name.length()) {
+            return false;
+        }
+        int codePoint = 0;
+        for (int i = start; i < name.length(); i++) {
+            final int digit = Character.digit(name.charAt(i), hex ? 16 : 10);
+            if (digit < 0 || name.charAt(i) > 'f') {
+                return false;
+            }
+            codePoint = codePoint * (hex ? 16 : 10) + digit;
+        }
+        return isXmlChar(codePoint);
     }
 
     public void saveRemoteLocaleStringsForCurrentLocale(final TLRPC.TL_langPackDifference difference, int currentAccount) {
@@ -2982,8 +3241,26 @@ public class LocaleController {
     }
 
     public void saveRemoteLocaleStrings(LocaleInfo localeInfo, final TLRPC.TL_langPackDifference difference, int currentAccount, Runnable onDone) {
+        saveRemoteLocaleStrings(localeInfo, difference, currentAccount, false, onDone);
+    }
+
+    // requested is true for the answer to our own getDifference / getLangPack
+    private void saveRemoteLocaleStrings(LocaleInfo localeInfo, final TLRPC.TL_langPackDifference difference, int currentAccount, boolean requested, Runnable onDone) {
         if (difference == null || difference.strings.isEmpty() || localeInfo == null || localeInfo.isLocal()) {
             FileLog.d("saveRemoteLocaleStrings: empty difference=" + (difference == null || difference.strings.isEmpty()) + "; locale is local or null=" + (localeInfo == null || localeInfo.isLocal()));
+            if (difference != null && localeInfo != null && !localeInfo.isLocal() && difference.from_version != 0) {
+                // nothing changed, but remember the version so the same difference isn't requested again
+                final int type = getDifferenceType(localeInfo, difference);
+                final int localVersion = type == 0 ? localeInfo.version : localeInfo.baseVersion;
+                if (type != -1 && difference.from_version <= localVersion && localVersion < difference.version) {
+                    if (type == 0) {
+                        localeInfo.version = difference.version;
+                    } else {
+                        localeInfo.baseVersion = difference.version;
+                    }
+                    saveOtherLanguages();
+                }
+            }
             recreateFormatters();
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface);
             if (onDone != null) {
@@ -2991,69 +3268,43 @@ public class LocaleController {
             }
             return;
         }
-        final String langCode = difference.lang_code.replace('-', '_').toLowerCase();
-        int type;
-        if (langCode.equals(localeInfo.shortName)) {
-            type = 0;
-        } else if (langCode.equals(localeInfo.baseLangCode)) {
-            type = 1;
-        } else {
-            type = -1;
-        }
+        final int type = getDifferenceType(localeInfo, difference);
         if (type == -1) {
-            FileLog.d("saveRemoteLocaleStrings: unknown language " + langCode + " (locale short=" + localeInfo.shortName + ", base=" + localeInfo.baseLangCode + ")");
+            FileLog.d("saveRemoteLocaleStrings: unknown language " + difference.lang_code + " (locale short=" + localeInfo.shortName + ", base=" + localeInfo.baseLangCode + ")");
+            if (onDone != null) {
+                onDone.run();
+            }
             return;
         }
-        File finalFile;
-        if (type == 0) {
-            finalFile = localeInfo.getPathToFile();
-        } else {
-            finalFile = localeInfo.getPathToBaseFile();
+        final String langCode = type == 0 ? localeInfo.shortName : localeInfo.baseLangCode;
+        final int localVersion = type == 0 ? localeInfo.version : localeInfo.baseVersion;
+        final File finalFile = type == 0 ? localeInfo.getPathToFile() : localeInfo.getPathToBaseFile();
+        if (finalFile == null) {
+            FileLog.d("saveRemoteLocaleStrings: no file for " + difference.lang_code);
+            if (onDone != null) {
+                onDone.run();
+            }
+            return;
         }
-        try {
-            final HashMap<String, String> values;
-            if (difference.from_version == 0) {
-                FileLog.d("saveRemoteLocaleStrings: difference is straight from the beginning");
-                values = new HashMap<>();
-            } else {
-                FileLog.d("saveRemoteLocaleStrings: difference is from version " + difference.from_version + " ours " + localeInfo.version + " (base version " + localeInfo.baseLangCode + ")");
-                values = getLocaleFileStrings(finalFile, true);
-            }
-            for (int a = 0; a < difference.strings.size(); a++) {
-                TLRPC.LangPackString string = difference.strings.get(a);
-                if (string instanceof TLRPC.TL_langPackString) {
-                    values.put(string.key, escapeString(string.value));
-                } else if (string instanceof TLRPC.TL_langPackStringPluralized) {
-                    values.put(string.key + "_zero", string.zero_value != null ? escapeString(string.zero_value) : "");
-                    values.put(string.key + "_one", string.one_value != null ? escapeString(string.one_value) : "");
-                    values.put(string.key + "_two", string.two_value != null ? escapeString(string.two_value) : "");
-                    values.put(string.key + "_few", string.few_value != null ? escapeString(string.few_value) : "");
-                    values.put(string.key + "_many", string.many_value != null ? escapeString(string.many_value) : "");
-                    values.put(string.key + "_other", string.other_value != null ? escapeString(string.other_value) : "");
-                } else if (string instanceof TLRPC.TL_langPackStringDeleted) {
-                    values.remove(string.key);
-                }
-            }
-            FileLog.d("save locale file to " + finalFile);
-            BufferedWriter writer = new BufferedWriter(new FileWriter(finalFile));
-            writer.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-            writer.write("<resources>\n");
-            for (HashMap.Entry<String, String> entry : values.entrySet()) {
-                writer.write(String.format("<string name=\"%1$s\">%2$s</string>\n", entry.getKey(), entry.getValue()));
-            }
-            writer.write("</resources>");
-            writer.close();
-            boolean hasBase = localeInfo.hasBaseLang();
-            final HashMap<String, String> valuesToSet = getLocaleFileStrings(hasBase ? localeInfo.getPathToBaseFile() : localeInfo.getPathToFile());
-            if (hasBase) {
-                valuesToSet.putAll(getLocaleFileStrings(localeInfo.getPathToFile()));
-            }
-            FileLog.d("saved locale file to " + finalFile);
+        final boolean hasBase = localeInfo.hasBaseLang();
+        final File otherFile = !hasBase ? null : type == 0 ? localeInfo.getPathToBaseFile() : localeInfo.getPathToFile();
+        getLangpackQueue().postRunnable(() -> {
+            final int[] savedVersion = new int[1];
+            final HashMap<String, String> valuesToSet = writeLocaleFile(finalFile, otherFile, type == 1, difference, localVersion, savedVersion);
             AndroidUtilities.runOnUIThread(() -> {
+                if (valuesToSet == null) {
+                    final int result = savedVersion[0];
+                    if (result == SAVE_REQUEST_DIFFERENCE || result == SAVE_REQUEST_LANGPACK) {
+                        applyRemoteLanguage(localeInfo, langCode, result == SAVE_REQUEST_LANGPACK || requested, currentAccount, onDone);
+                    } else if (onDone != null) {
+                        onDone.run();
+                    }
+                    return;
+                }
                 if (type == 0) {
-                    localeInfo.version = difference.version;
+                    localeInfo.version = difference.from_version == 0 ? difference.version : Math.max(localeInfo.version, difference.version);
                 } else {
-                    localeInfo.baseVersion = difference.version;
+                    localeInfo.baseVersion = difference.from_version == 0 ? difference.version : Math.max(localeInfo.baseVersion, difference.version);
                 }
                 saveOtherLanguages();
                 try {
@@ -3072,12 +3323,17 @@ public class LocaleController {
                         } else {
                             newLocale = new Locale(args[0], args[1]);
                         }
+                        if ("zh".equals(newLocale.getLanguage()) && newLocale.getCountry().isEmpty() && localeInfo.shortName != null) {
+                            if (localeInfo.shortName.startsWith("zh_hant") || localeInfo.shortName.contains("taiwan")) {
+                                newLocale = new Locale("zh", "TW");
+                            }
+                        }
                         languageOverride = localeInfo.shortName;
 
                         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                         SharedPreferences.Editor editor = preferences.edit();
                         editor.putString("language", localeInfo.getKey());
-                        editor.commit();
+                        editor.apply();
 
                         localizationExternal = new Localization.Builder()
                             .addLocalization(valuesToSet)
@@ -3118,9 +3374,148 @@ public class LocaleController {
                     onDone.run();
                 }
             });
+        });
+    }
+
+    private static final int SAVE_SKIPPED = 0;
+    private static final int SAVE_REQUEST_DIFFERENCE = 1;
+    private static final int SAVE_REQUEST_LANGPACK = 2;
+
+    private DispatchQueue langpackQueue;
+    // version of each saved langpack file; owned by langpackQueue, which can be ahead of LocaleInfo
+    private final HashMap<String, Integer> savedLangpackVersions = new HashMap<>();
+
+    private DispatchQueue getLangpackQueue() {
+        if (langpackQueue == null) {
+            langpackQueue = new DispatchQueue("langpackQueue");
+        }
+        return langpackQueue;
+    }
+
+    // runs on langpackQueue; returns the strings to show, or null with SAVE_* in result[0] when nothing was saved
+    private HashMap<String, String> writeLocaleFile(File finalFile, File otherFile, boolean isBase, TLRPC.TL_langPackDifference difference, int localVersion, int[] result) {
+        final Integer savedVersion = savedLangpackVersions.get(finalFile.getPath());
+        if (savedVersion != null && savedVersion > localVersion) {
+            localVersion = savedVersion;
+        }
+        result[0] = SAVE_SKIPPED;
+        File tempFile = null;
+        try {
+            final HashMap<String, String> values;
+            if (difference.from_version == 0) {
+                FileLog.d("saveRemoteLocaleStrings: difference is straight from the beginning, version " + difference.version + " ours " + localVersion);
+                if (difference.version < localVersion && !hasMalformedCopy(finalFile) && finalFile.exists() && getLocaleFileStrings(finalFile, true, true, false) != null) {
+                    // a slow full langpack arrived after a newer difference, don't go back
+                    FileLog.d("saveRemoteLocaleStrings: whole langpack is older than ours, skip");
+                    return null;
+                }
+                values = new HashMap<>();
+            } else {
+                FileLog.d("saveRemoteLocaleStrings: difference is from version " + difference.from_version + " to " + difference.version + " ours " + localVersion);
+                if (difference.version <= localVersion) {
+                    FileLog.d("saveRemoteLocaleStrings: difference is not newer than ours, skip");
+                    return null;
+                }
+                if (difference.from_version > localVersion) {
+                    // applying it would skip the changes in between: ask for the difference from our version,
+                    // or for the whole langpack if that was what we asked for, so this can't repeat
+                    FileLog.d("saveRemoteLocaleStrings: difference starts after ours, request the missing part");
+                    result[0] = SAVE_REQUEST_DIFFERENCE;
+                    return null;
+                }
+                values = finalFile.exists() ? getLocaleFileStrings(finalFile, true, true, false) : null;
+                if (values == null) {
+                    // merging onto a missing or unreadable file would drop all other strings
+                    FileLog.d("saveRemoteLocaleStrings: can't read " + finalFile + ", reload the whole langpack");
+                    result[0] = SAVE_REQUEST_LANGPACK;
+                    return null;
+                }
+            }
+            for (int a = 0; a < difference.strings.size(); a++) {
+                TLRPC.LangPackString string = difference.strings.get(a);
+                if (string instanceof TLRPC.TL_langPackString) {
+                    values.put(string.key, escapeString(string.value));
+                } else if (string instanceof TLRPC.TL_langPackStringPluralized) {
+                    values.put(string.key + "_zero", string.zero_value != null ? escapeString(string.zero_value) : "");
+                    values.put(string.key + "_one", string.one_value != null ? escapeString(string.one_value) : "");
+                    values.put(string.key + "_two", string.two_value != null ? escapeString(string.two_value) : "");
+                    values.put(string.key + "_few", string.few_value != null ? escapeString(string.few_value) : "");
+                    values.put(string.key + "_many", string.many_value != null ? escapeString(string.many_value) : "");
+                    values.put(string.key + "_other", string.other_value != null ? escapeString(string.other_value) : "");
+                } else if (string instanceof TLRPC.TL_langPackStringDeleted) {
+                    values.remove(string.key);
+                    values.remove(string.key + "_zero");
+                    values.remove(string.key + "_one");
+                    values.remove(string.key + "_two");
+                    values.remove(string.key + "_few");
+                    values.remove(string.key + "_many");
+                    values.remove(string.key + "_other");
+                }
+            }
+            // write next to the old file and replace it only once the new one reads back fine,
+            // so a crash or a bad string never leaves a broken or half written langpack
+            tempFile = new File(finalFile.getPath() + ".tmp");
+            FileLog.d("save locale file to " + tempFile);
+            FileOutputStream stream = new FileOutputStream(tempFile);
+            try {
+                BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8));
+                writer.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+                writer.write("<resources>\n");
+                for (HashMap.Entry<String, String> entry : values.entrySet()) {
+                    writer.write(String.format("<string name=\"%1$s\">%2$s</string>\n", entry.getKey(), entry.getValue()));
+                }
+                writer.write("</resources>");
+                writer.flush();
+                stream.getFD().sync();
+            } finally {
+                stream.close();
+            }
+            final HashMap<String, String> valuesToSet;
+            final HashMap<String, String> written = getLocaleFileStrings(tempFile, false, true, false);
+            if (written == null) {
+                FileLog.e("saveRemoteLocaleStrings: written locale file is unreadable, keep the old one");
+                deleteMalformedCopy(tempFile);
+                tempFile.delete();
+                return null;
+            }
+            if (otherFile == null) {
+                valuesToSet = written;
+            } else if (isBase) {
+                valuesToSet = written;
+                valuesToSet.putAll(getLocaleFileStrings(otherFile, false, false, false));
+            } else {
+                valuesToSet = getLocaleFileStrings(otherFile, false, false, false);
+                valuesToSet.putAll(written);
+            }
+            if (!tempFile.renameTo(finalFile)) {
+                FileLog.e("saveRemoteLocaleStrings: can't replace " + finalFile);
+                tempFile.delete();
+                return null;
+            }
+            tempFile = null;
+            savedLangpackVersions.put(finalFile.getPath(), difference.version);
+            if (difference.from_version == 0) {
+                deleteMalformedCopy(finalFile);
+            }
+            FileLog.d("saved locale file to " + finalFile);
+            return valuesToSet;
         } catch (Exception e) {
             FileLog.e(e);
+            if (tempFile != null) {
+                tempFile.delete();
+            }
+            return null;
         }
+    }
+
+    private static int getDifferenceType(LocaleInfo localeInfo, TLRPC.TL_langPackDifference difference) {
+        final String langCode = difference.lang_code.replace('-', '_').toLowerCase();
+        if (langCode.equals(localeInfo.shortName)) {
+            return 0;
+        } else if (langCode.equals(localeInfo.baseLangCode)) {
+            return 1;
+        }
+        return -1;
     }
 
     public void loadRemoteLanguages(final int currentAccount) {
@@ -3202,6 +3597,71 @@ public class LocaleController {
         }, ConnectionsManager.RequestFlagWithoutLogin);
     }
 
+    // one langpack request per file at a time: every account checks for updates on its own,
+    // and without this each of them downloads the same difference or the whole langpack
+    private static class LangpackRequest {
+        boolean full;
+        long startTime;
+        int token;
+        int account;
+        // callers that wanted the same langpack while this was loading
+        ArrayList<Runnable> waiters = new ArrayList<>();
+
+        void runWaiters() {
+            final ArrayList<Runnable> list = waiters;
+            waiters = new ArrayList<>();
+            for (int a = 0; a < list.size(); a++) {
+                list.get(a).run();
+            }
+        }
+    }
+
+    private final HashMap<String, LangpackRequest> langpackRequestsInFlight = new HashMap<>();
+
+    // returns the new request, or null when onDone was added to the one already loading this langpack
+    private LangpackRequest startLangpackRequest(String key, boolean full, int account, Runnable onDone) {
+        final LangpackRequest inFlight = langpackRequestsInFlight.get(key);
+        final long now = SystemClock.elapsedRealtime();
+        // requests wait for the network, so only give up on one that never called back for long
+        final boolean stale = inFlight != null && now - inFlight.startTime >= 5 * 60_000;
+        if (inFlight != null && !stale && (inFlight.full || !full)) {
+            FileLog.d("applyRemoteLanguage " + key + " is already loading" + (inFlight.full ? " the whole langpack" : "") + ", wait for it");
+            inFlight.waiters.add(onDone);
+            return null;
+        }
+        final LangpackRequest request = new LangpackRequest();
+        request.full = full;
+        request.startTime = now;
+        request.account = account;
+        if (stale) {
+            request.waiters.addAll(inFlight.waiters);
+            inFlight.waiters.clear();
+        }
+        langpackRequestsInFlight.put(key, request);
+        return request;
+    }
+
+    private void finishLangpackRequest(String key, LangpackRequest request) {
+        if (langpackRequestsInFlight.get(key) == request) {
+            langpackRequestsInFlight.remove(key);
+        }
+    }
+
+    public void cancelRemoteLanguageRequest(int requestId) {
+        if (requestId == 0) {
+            return;
+        }
+        for (Iterator<HashMap.Entry<String, LangpackRequest>> iterator = langpackRequestsInFlight.entrySet().iterator(); iterator.hasNext(); ) {
+            final LangpackRequest request = iterator.next().getValue();
+            if (request.token == requestId) {
+                ConnectionsManager.getInstance(request.account).cancelRequest(requestId, true);
+                iterator.remove();
+                request.runWaiters();
+                return;
+            }
+        }
+    }
+
     private int applyRemoteLanguage(LocaleInfo localeInfo, String langCode, boolean force, final int currentAccount, Runnable onDone) {
         if (localeInfo == null || !localeInfo.isRemote() && !localeInfo.isUnofficial()) {
             return 0;
@@ -3218,68 +3678,96 @@ public class LocaleController {
         if (force) {
             patched(localeInfo.shortName);
         }
+        int requestId = 0;
         if (localeInfo.hasBaseLang() && (langCode == null || langCode.equals(localeInfo.baseLangCode))) {
-            if (localeInfo.baseVersion != 0 && !force) {
-                if (localeInfo.hasBaseLang()) {
+            final String key = localeInfo.getKey() + "_base";
+            final boolean full = localeInfo.baseVersion == 0 || force;
+            requested[0]++;
+            final LangpackRequest request = startLangpackRequest(key, full, currentAccount, onPartlyDone);
+            if (request != null) {
+                final Runnable onRequestDone = () -> {
+                    onPartlyDone.run();
+                    request.runWaiters();
+                };
+                if (!full) {
                     FileLog.d("applyRemoteLanguage getDifference of base");
                     TLRPC.TL_langpack_getDifference req = new TLRPC.TL_langpack_getDifference();
                     req.from_version = localeInfo.baseVersion;
                     req.lang_code = localeInfo.getBaseLangCode();
                     req.lang_pack = "";
-                    requested[0]++;
-                    ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+                    requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                        finishLangpackRequest(key, request);
                         if (response != null) {
-                            AndroidUtilities.runOnUIThread(() -> saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, onPartlyDone));
+                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
+                        } else {
+                            onRequestDone.run();
                         }
-                    }, ConnectionsManager.RequestFlagWithoutLogin);
+                    }), ConnectionsManager.RequestFlagWithoutLogin);
+                    request.token = requestId;
+                } else {
+                    FileLog.d("applyRemoteLanguage getLangPack of base");
+                    TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
+                    req.lang_code = localeInfo.getBaseLangCode();
+                    requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> AndroidUtilities.runOnUIThread(() -> {
+                        finishLangpackRequest(key, request);
+                        if (response != null) {
+                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
+                        } else {
+                            onRequestDone.run();
+                        }
+                    }), ConnectionsManager.RequestFlagWithoutLogin);
+                    request.token = requestId;
                 }
-            } else {
-                FileLog.d("applyRemoteLanguage getLangPack of base");
-                TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
-                req.lang_code = localeInfo.getBaseLangCode();
-                requested[0]++;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> {
-                    if (response != null) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, onPartlyDone);
-                        });
-                    }
-                }, ConnectionsManager.RequestFlagWithoutLogin);
             }
         }
         if (langCode == null || langCode.equals(localeInfo.shortName)) {
-            if (localeInfo.version != 0 && !force) {
-                FileLog.d("applyRemoteLanguage getDifference");
-                TLRPC.TL_langpack_getDifference req = new TLRPC.TL_langpack_getDifference();
-                req.from_version = localeInfo.version;
-                req.lang_code = localeInfo.getLangCode();
-                req.lang_pack = "";
-                requested[0]++;
-                return ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-                    if (response != null) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, onPartlyDone);
-                        });
+            final String key = localeInfo.getKey();
+            final boolean full = localeInfo.version == 0 || force;
+            requested[0]++;
+            final LangpackRequest request = startLangpackRequest(key, full, currentAccount, onPartlyDone);
+            if (request != null) {
+                final Runnable onRequestDone = () -> {
+                    onPartlyDone.run();
+                    request.runWaiters();
+                };
+                if (!full) {
+                    FileLog.d("applyRemoteLanguage getDifference");
+                    TLRPC.TL_langpack_getDifference req = new TLRPC.TL_langpack_getDifference();
+                    req.from_version = localeInfo.version;
+                    req.lang_code = localeInfo.getLangCode();
+                    req.lang_pack = "";
+                    requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                        finishLangpackRequest(key, request);
+                        if (response != null) {
+                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
+                        } else {
+                            onRequestDone.run();
+                        }
+                    }), ConnectionsManager.RequestFlagWithoutLogin);
+                    request.token = requestId;
+                } else {
+                    for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                        ConnectionsManager.setLangCode(localeInfo.getLangCode());
                     }
-                }, ConnectionsManager.RequestFlagWithoutLogin);
-            } else {
-                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                    ConnectionsManager.setLangCode(localeInfo.getLangCode());
+                    FileLog.d("applyRemoteLanguage getLangPack");
+                    TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
+                    req.lang_code = localeInfo.getLangCode();
+                    requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> AndroidUtilities.runOnUIThread(() -> {
+                        finishLangpackRequest(key, request);
+                        if (response != null) {
+                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
+                        } else {
+                            onRequestDone.run();
+                        }
+                    }), ConnectionsManager.RequestFlagWithoutLogin);
+                    request.token = requestId;
                 }
-                FileLog.d("applyRemoteLanguage getLangPack");
-                TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
-                req.lang_code = localeInfo.getLangCode();
-                requested[0]++;
-                return ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> {
-                    if (response != null) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, onPartlyDone);
-                        });
-                    }
-                }, ConnectionsManager.RequestFlagWithoutLogin);
             }
         }
-        return 0;
+        if (requested[0] == 0 && onDone != null) {
+            onDone.run();
+        }
+        return requestId;
     }
 
     public String getTranslitString(String src) {
@@ -4167,7 +4655,7 @@ public class LocaleController {
 
     // patch to force reinstalling of langpack in case some strings are missing after 9.0
     private boolean shouldReinstallLangpack(String lng) {
-        int mustBeCount = MessagesController.getInstance(UserConfig.selectedAccount).checkResetLangpack;
+        int mustBeCount = MessagesController.getInstance(UserConfig.selectedAccount).config.checkResetLangpack.get();
         if (mustBeCount <= 0) {
             return false;
         }
@@ -4492,7 +4980,11 @@ public class LocaleController {
                             .build();
                     }
 
-                    final String assetPath = LocalizationUtils.getLocalizationAsset(currentLocale);
+                    String assetPath = LocalizationUtils.getLocalizationAsset(currentLocale);
+                    // VortexGram: on a Hebrew phone our own texts are in Hebrew whatever language Telegram itself is set to.
+                    if (assetPath == null && systemDefaultLocale != null && "he".equals(new Locale(systemDefaultLocale.getLanguage()).toLanguageTag())) {
+                        assetPath = LocalizationUtils.getLocalizationAsset(systemDefaultLocale);
+                    }
                     if (assetPath == null || TextUtils.equals(assetPath, LocalizationUtils.DEFAULT_LOCALIZATION)) {
                         localizationInternal = localizationInternalDefault;
                     } else {

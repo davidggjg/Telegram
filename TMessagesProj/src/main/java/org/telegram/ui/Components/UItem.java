@@ -43,6 +43,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
     public CharSequence animatedText;
     public String[] texts;
     public boolean accent, red, transparent, locked;
+    public boolean multiline;
     public int spanCount = MAX_SPAN_COUNT;
     public int parentSpanCount;
 
@@ -126,6 +127,16 @@ public class UItem extends AdapterWithDiffUtils.Item {
 
     public static UItem asFullyCustom(View view) {
         UItem i = new UItem(UniversalAdapter.VIEW_TYPE_FULLY_CUSTOM, false);
+        i.view = view;
+        return i;
+    }
+
+    /**
+     * Adds a custom item whose wrapper always has the full measured height of its RecyclerView.
+     * Unlike asFullscreenCustom(), this method never subtracts ActionBar, inset or padding values.
+     */
+    public static UItem asViewportCustom(View view) {
+        UItem i = new UItem(UniversalAdapter.VIEW_TYPE_VIEWPORT_CUSTOM, false);
         i.view = view;
         return i;
     }
@@ -304,6 +315,28 @@ public class UItem extends AdapterWithDiffUtils.Item {
         UItem i = new UItem(UniversalAdapter.VIEW_TYPE_CHECK, false);
         i.id = id;
         i.text = text;
+        return i;
+    }
+
+    public static UItem asCheck(int id, CharSequence text, CharSequence value) {
+        UItem i = new UItem(UniversalAdapter.VIEW_TYPE_CHECK, false);
+        i.id = id;
+        i.text = text;
+        i.textValue = value;
+        return i;
+    }
+
+    public static UItem asCheck(int id, CharSequence text, CharSequence value, boolean multiline) {
+        UItem i = asCheck(id, text, value);
+        i.multiline = multiline;
+        return i;
+    }
+
+    public static UItem asCheck(int id, CharSequence text, int iconResId) {
+        UItem i = new UItem(UniversalAdapter.VIEW_TYPE_CHECK, false);
+        i.id = id;
+        i.text = text;
+        i.iconResId = iconResId;
         return i;
     }
 
@@ -682,6 +715,11 @@ public class UItem extends AdapterWithDiffUtils.Item {
         return this;
     }
 
+    public UItem setTransparent(boolean transparent) {
+        this.transparent = transparent;
+        return this;
+    }
+
     public UItem setLocked(boolean locked) {
         this.locked = locked;
         return this;
@@ -694,6 +732,11 @@ public class UItem extends AdapterWithDiffUtils.Item {
 
     public UItem red() {
         this.red = true;
+        return this;
+    }
+
+    public UItem setIcon(int iconResId) {
+        this.iconResId = iconResId;
         return this;
     }
 
@@ -806,6 +849,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
         if (viewType == item.viewType) {
             if (id != item.id) return false;
             if (enabled != item.enabled) return false;
+            if (multiline != item.multiline) return false;
             switch (viewType) {
                 case UniversalAdapter.VIEW_TYPE_SHADOW:
                     if (text == null && item.text == null)
@@ -816,6 +860,13 @@ public class UItem extends AdapterWithDiffUtils.Item {
                     return TextUtils.equals(text, item.text);
                 case UniversalAdapter.VIEW_TYPE_FLICKER:
                     return intValue == item.intValue;
+                case UniversalAdapter.VIEW_TYPE_CHECK:
+                    return (
+                        TextUtils.equals(text, item.text) &&
+                        TextUtils.equals(textValue, item.textValue) &&
+                        iconResId == item.iconResId &&
+                        checked == item.checked
+                    );
                 case UniversalAdapter.VIEW_TYPE_TEXT:
                     return (
                         object == item.object &&

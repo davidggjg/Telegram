@@ -7,6 +7,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,12 +19,13 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
-import android.util.Log;
-
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.glass.GlassTabView;
 
 import java.util.HashSet;
@@ -33,8 +35,17 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.android.util.ClickHelper;
 
+/** The tab bar's glass pill floats over the content: a menu's item lifted out of the content passes under it. */
 @SuppressLint("ViewConstructor")
-public class MainTabsLayout extends AnimatedLinearLayout {
+public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.ScrimOccluder {
+    private boolean equalWidthWhenTitlesVisible;
+    private int maxWidthPx;
+
+    @Override
+    public void getScrimOcclusions(Utilities.Callback<Path> shapes) {
+        if (getBackground() instanceof BlurredBackgroundDrawable) shapes.run(((BlurredBackgroundDrawable) getBackground()).getPath());
+    }
+
 
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -43,10 +54,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         this.resourcesProvider = resourcesProvider;
     }
 
-    private static final float[] PASS_TEXT_SIZES_DP = {12f, 12f, 10f};
-    private static final int[] PASS_PADDINGS_DP = {16, 8, 4};
-
-    private int maxWidthPx;
+    public void setEqualWidthWhenTitlesVisible(boolean equalWidthWhenTitlesVisible) {
+        this.equalWidthWhenTitlesVisible = equalWidthWhenTitlesVisible;
+        requestLayout();
+    }
 
     public void setMaxWidth(int maxWidthPx) {
         if (this.maxWidthPx != maxWidthPx) {
@@ -59,40 +70,25 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         final int height = MeasureSpec.getSize(heightMeasureSpec);
-        final int tabHeight = height - getPaddingTop() - getPaddingBottom();
-
         if (maxWidthPx > 0 && width > maxWidthPx) {
             width = maxWidthPx;
+            widthMeasureSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.getMode(widthMeasureSpec));
+        }
+        final int tabHeight = height - getPaddingTop() - getPaddingBottom();
+
+        measureTabTexts();
+
+        if (visibleChildCount <= 0) {
+            setMeasuredDimension(getPaddingLeft() + getPaddingRight(), height);
+            return;
         }
 
-        final int maxTotalWidthForTabs = width - getPaddingLeft() - getPaddingRight();
-        final int minTotalWidthForTabs = Math.min(dp(320), maxTotalWidthForTabs);
+        final int maxTotalWidthForTabs = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+        final int minTotalWidthForTabs = Math.min(dp(160), maxTotalWidthForTabs);
+        final int compactTabWidth = dp(biggestTabTextWidth > 0 ? 24 : 12);
+        final int tabPadding = dp(16);
+        final int maxTabTextWidthIfEq = (maxTotalWidthForTabs / visibleChildCount) - tabPadding * 2;
 
-        int chosenPass = PASS_TEXT_SIZES_DP.length - 1;
-        float lastMeasuredTextSize = -1;
-        for (int pass = 0; pass < PASS_TEXT_SIZES_DP.length; pass++) {
-            if (PASS_TEXT_SIZES_DP[pass] != lastMeasuredTextSize) {
-                measureTabTexts(PASS_TEXT_SIZES_DP[pass]);
-                lastMeasuredTextSize = PASS_TEXT_SIZES_DP[pass];
-            }
-            final int padding = dp(PASS_PADDINGS_DP[pass]);
-            float total = 0;
-            for (int a = 0, N = getChildCount(); a < N; a++) {
-                if (!isViewVisible(getChildAt(a))) continue;
-                final float withMargin = tabsTextWidth[a] + padding * 2;
-                total += withMargin;
-            }
-            final boolean fits = total <= maxTotalWidthForTabs;
-            if (fits || pass == PASS_TEXT_SIZES_DP.length - 1) {
-                chosenPass = pass;
-                break;
-            }
-        }
-
-        applyPassTextSize(chosenPass);
-
-        final int tabPadding = dp(PASS_PADDINGS_DP[chosenPass]);
-        final int maxTabTextWidthIfEq = (maxTotalWidthForTabs / Math.max(1, visibleChildCount)) - tabPadding * 2;
 
         float totalWidth = 0;
         int totalWeight = 0;
@@ -104,8 +100,14 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 continue;
             }
 
-            tabsTextWidthWithMargin[a] = tabsTextWidth[a] + tabPadding * 2;
-            tabsWeight[a] = tabsTextWidthWithMargin[a] > (maxTabTextWidthIfEq + tabPadding * 2) ? 0 : 1;
+            final float baseTabWidth = compactTabWidth + dp(12) * 2;
+            final float w = Math.max(tabsTextWidth[a], baseTabWidth);
+            if (w > maxTabTextWidthIfEq) {
+                tabsTextWidthWithMargin[a] = w + dp(13) * 2;
+            } else {
+                tabsTextWidthWithMargin[a] = w + dp(16) * 2;
+            }
+            tabsWeight[a] = 1;
 
             totalWidth += tabsTextWidthWithMargin[a];
             totalWeight += tabsWeight[a];
@@ -124,7 +126,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 tabsTextWidthWithMargin[a] *= m;
             }
         } else if (totalWidth < minTotalWidthForTabs) {
-            final float growW = minTotalWidthForTabs - totalWidth;
+            final float targetWidth;
+            if (visibleChildCount == 1) {
+                targetWidth = Math.min(totalWidth + compactTabWidth, maxTotalWidthForTabs * 0.5f);
+            } else {
+                targetWidth = minTotalWidthForTabs;
+            }
+            final float growW = targetWidth - totalWidth;
             final float growP = growW / totalWeight;
 
             for (int a = 0, N = getChildCount(); a < N; a++) {
@@ -142,6 +150,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             tabsLeftPos[a] = l;
             l += tabsWidth[a];
         }
+
         setMeasuredDimension(l + getPaddingLeft() + getPaddingRight(), height);
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
@@ -150,13 +159,72 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
         }
 
+
+
+
+
+/*
+        if (biggestTabTextWidth > maxTabTextWidthIfEq) {
+            setMeasuredDimension(0, 0);
+
+        } else {
+            // all tabs have equal width
+
+            final int tabWidth = (Math.max(biggestTabTextWidth, minTabTextWidthIfEq) + tabPadding * 2);
+            final int measuredWidth = tabWidth * visibleChildCount + getPaddingLeft() + getPaddingRight();
+            setMeasuredDimension(measuredWidth, height);
+
+            int index = 0;
+            for (int a = 0, N = getChildCount(); a < N; a++) {
+                final View child = getChildAt(a);
+
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(tabWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
+
+                if (child.getVisibility() != View.VISIBLE) {
+                    continue;
+                }
+
+                tabsLeftPos[a] = (tabWidth * index);
+                index++;
+            }
+        }
+ */
         calculateTotalSizesAfterMeasure();
     }
 
+    /*
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        visibleHolders.clear();
+        for (int a = 0, N = getChildCount(); a < N; a++) {
+            final View view = getChildAt(a);
+            final Holder holder = viewHolders.get(view);
+
+            final int top = getPaddingTop();
+            final int left = getPaddingLeft() + tabsLeftPos[a];
+            view.layout(left, top, left + view.getMeasuredWidth(), top + view.getMeasuredHeight());
+
+            if (view.getVisibility() == VISIBLE && holder != null && holder.isVisible) {
+                visibleHolders.add(holder);
+                holder.hasInAnimator = true;
+
+                Log.i("LIST_DEBUG", "show item: " + a);
+            }
+        }
+
+        listAnimator.reset(visibleHolders, true);
+        checkViewsVisibility();
+    }
+    */
+
+
+
     public interface Tab {
         float measureTextWidth();
-        default float measureTextWidth(float textSizeDp) { return measureTextWidth(); }
-        default void setTextSizeDp(float textSizeDp) {}
+        float measureTextWidth(float textSizeDp);
+        void setTextSizeDp(float textSizeDp);
     }
 
 
@@ -174,7 +242,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private int visibleChildCount;
     private int biggestTabTextWidth;
 
-    private void measureTabTexts(float textSizeDp) {
+    private void measureTabTexts() {
         final int childCount = getChildCount();
         if (tabsTextWidth == null || tabsTextWidth.length < childCount) {
             tabsTextWidth = new float[childCount];
@@ -196,7 +264,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
             final float tabWidth;
             if (child instanceof MainTabsLayout.Tab) {
-                tabWidth = ((MainTabsLayout.Tab) child).measureTextWidth(textSizeDp);
+                tabWidth = ((MainTabsLayout.Tab) child).measureTextWidth();
             } else {
                 tabWidth = 0;
             }
@@ -208,16 +276,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
         biggestTabTextWidth = (int) Math.ceil(maxTabWidthF);
         visibleChildCount = index;
-    }
-
-    private void applyPassTextSize(int pass) {
-        final float textSizeDp = PASS_TEXT_SIZES_DP[pass];
-        for (int a = 0, N = getChildCount(); a < N; a++) {
-            final View child = getChildAt(a);
-            if (child instanceof MainTabsLayout.Tab) {
-                ((MainTabsLayout.Tab) child).setTextSizeDp(textSizeDp);
-            }
-        }
     }
 
     @Override

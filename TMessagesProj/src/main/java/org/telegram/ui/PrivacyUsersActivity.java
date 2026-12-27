@@ -8,6 +8,8 @@
 
 package org.telegram.ui;
 
+import android.annotation.SuppressLint;
+import org.telegram.messenger.FileLog;
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
@@ -15,21 +17,26 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.SimpleActionBarMenu;
+import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ManageChatTextCell;
@@ -38,12 +45,17 @@ import org.telegram.ui.Cells.ShadowSectionCell;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.AlertsCreator;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.EmptyTextProgressView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+
+import tw.nekomimi.nekogram.filters.AyuFilter;
+import tw.nekomimi.nekogram.filters.RegexFiltersSettingActivity;
 
 public class PrivacyUsersActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
@@ -55,6 +67,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     private int rowCount;
     private int blockUserRow;
     private int blockUserDetailRow;
+    private int blockedChannelsDetailRow;
     private int usersHeaderRow;
     private int usersStartRow;
     private int usersEndRow;
@@ -69,12 +82,16 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     public int rulesType;
 
     private PrivacyActivityDelegate delegate;
-    
+
     private int currentType;
-    
+
     public static final int TYPE_PRIVACY = 0;
     public static final int TYPE_BLOCKED = 1;
     public static final int TYPE_FILTER = 2;
+    public static final int TYPE_BLOCKED_CHANNELS = 3;
+
+    private static final int unblockAll = 100;
+    private static final int unblockDeleted =  101;
 
     public interface PrivacyActivityDelegate {
         void didUpdateUserList(ArrayList<Long> ids, boolean added);
@@ -103,9 +120,9 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.updateInterfaces);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
         if (currentType == TYPE_BLOCKED) {
-            NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.blockedUsersDidLoad);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.blockedUsersDidLoad);
         }
         return true;
     }
@@ -119,69 +136,141 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
         }
     }
 
+    @SuppressLint("NotifyDataSetChanged")
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
     @Override
     public View createView(Context context) {
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(true);
+        setHasOwnBackground(true);
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         if (currentType == TYPE_BLOCKED) {
-            actionBar.setTitle(LocaleController.getString(R.string.BlockedUsers));
+            simpleActionBar.setTitle(LocaleController.getString(R.string.BlockedUsers));
         } else if (currentType == TYPE_FILTER) {
             if (isAlwaysShare) {
-                actionBar.setTitle(LocaleController.getString(R.string.FilterAlwaysShow));
+                simpleActionBar.setTitle(LocaleController.getString(R.string.FilterAlwaysShow));
             } else {
-                actionBar.setTitle(LocaleController.getString(R.string.FilterNeverShow));
+                simpleActionBar.setTitle(LocaleController.getString(R.string.FilterNeverShow));
             }
+        } else if (currentType == TYPE_BLOCKED_CHANNELS) {
+            simpleActionBar.setTitle(LocaleController.getString(R.string.BlockedChannels));
         } else {
             if (isGroup) {
                 if (isAlwaysShare) {
-                    actionBar.setTitle(LocaleController.getString(R.string.AlwaysAllow));
+                    simpleActionBar.setTitle(LocaleController.getString(R.string.AlwaysAllow));
                 } else {
-                    actionBar.setTitle(LocaleController.getString(R.string.NeverAllow));
+                    simpleActionBar.setTitle(LocaleController.getString(R.string.NeverAllow));
                 }
             } else {
                 if (isAlwaysShare) {
-                    actionBar.setTitle(LocaleController.getString(R.string.AlwaysShareWithTitle));
+                    simpleActionBar.setTitle(LocaleController.getString(R.string.AlwaysShareWithTitle));
                 } else {
-                    actionBar.setTitle(LocaleController.getString(R.string.NeverShareWithTitle));
+                    simpleActionBar.setTitle(LocaleController.getString(R.string.NeverShareWithTitle));
                 }
             }
         }
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
+                } else if (id == unblockAll) {
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                    if (currentType == TYPE_BLOCKED_CHANNELS) {
+                        builder.setTitle(LocaleController.getString(R.string.UnblockAll));
+                        if (AyuFilter.getBlockedChannelsCount() > 0) {
+                            builder.setMessage(LocaleController.getString(R.string.UnblockAllChannelsWarn));
+                            builder.setPositiveButton(LocaleController.getString(R.string.UnblockAll), (dialog, which) -> {
+                                AyuFilter.clearBlockedChannels();
+                                if (uidArray != null) {
+                                    uidArray.clear();
+                                }
+                                updateRows();
+                                finishFragment();
+                            });
+                            builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                        } else {
+                            builder.setMessage(LocaleController.getString(R.string.BlockedListEmpty));
+                            builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                        }
+                    } else {
+                        builder.setTitle(LocaleController.getString(R.string.UnblockAll));
+                        if (getMessagesController().totalBlockedCount != 0) {
+                            builder.setMessage(LocaleController.getString(R.string.UnblockAllWarn));
+                            builder.setPositiveButton(LocaleController.getString(R.string.UnblockAll), (dialog, which) -> {
+                                new Thread(() -> getMessagesController().unblockAllUsers(false, true)).start();
+                            });
+                            builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                        } else {
+                            builder.setMessage(LocaleController.getString(R.string.BlockedListEmpty));
+                            builder.setPositiveButton(LocaleController.getString(R.string.OK),null);
+                        }
+                    }
+                    showDialog(builder.create());
+                } else if (id == unblockDeleted) {
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                    builder.setTitle(LocaleController.getString("UnblockDeleted", R.string.UnblockDeleted));
+                    if (getMessagesController().totalBlockedCount != 0) {
+                        builder.setMessage(LocaleController.getString("UnblockDeletedWarn", R.string.UnblockDeletedWarn));
+                        builder.setPositiveButton(LocaleController.getString("UnblockDeleted", R.string.UnblockDeleted), (dialog, which) -> {
+                            new Thread(() -> getMessagesController().unblockAllUsers(true, true)).start();
+                        });
+                        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
+                    } else {
+                        builder.setMessage(LocaleController.getString("BlockedListEmpty",R.string.BlockedListEmpty));
+                        builder.setPositiveButton(LocaleController.getString("OK",R.string.OK),null);
+                    }
+                    showDialog(builder.create());
                 }
             }
         });
 
+        if (blockedUsersActivity) {
+
+            SimpleActionBarMenu menu = simpleActionBar.createMenu();
+
+            SimpleActionBarMenuItem otherItem = menu.addItem(0, R.drawable.ic_ab_other);
+            otherItem.setContentDescription(LocaleController.getString("AccDescrMoreOptions", R.string.AccDescrMoreOptions));
+            otherItem.addSubItem(unblockAll, LocaleController.getString("UnblockAll", R.string.UnblockAll));
+            otherItem.addSubItem(unblockDeleted, LocaleController.getString("UnblockDeleted", R.string.UnblockDeleted));
+
+        } else if (currentType == TYPE_BLOCKED_CHANNELS) {
+            SimpleActionBarMenu menu = simpleActionBar.createMenu();
+            SimpleActionBarMenuItem otherItem = menu.addItem(0, R.drawable.ic_ab_other);
+            otherItem.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
+            otherItem.addSubItem(unblockAll, LocaleController.getString(R.string.UnblockAll));
+        }
+
         fragmentView = new FrameLayout(context);
         FrameLayout frameLayout = (FrameLayout) fragmentView;
-        frameLayout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 
         emptyView = new EmptyTextProgressView(context);
         if (currentType == TYPE_BLOCKED) {
             emptyView.setText(LocaleController.getString(R.string.NoBlocked));
+        } else if (currentType == TYPE_BLOCKED_CHANNELS) {
+            emptyView.setText(LocaleController.getString(R.string.BlockedChannelsEmpty));
         } else {
             emptyView.setText(LocaleController.getString(R.string.NoContacts));
         }
-        frameLayout.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         listView = new RecyclerListView(context);
         listView.setSections();
-        actionBar.setAdaptiveBackground(listView);
         listView.setItemSelectorColorProvider(position -> {
             if (position == deleteAllRow) {
                 return Theme.multAlpha(Theme.getColor(Theme.key_text_RedRegular), .12f);
             }
             return null;
         });
+        listView.setSectionsDrawBackground(true);
         listView.setEmptyView(emptyView);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(listViewAdapter = new ListAdapter(context));
         listView.setVerticalScrollbarPosition(LocaleController.isRTL ? RecyclerListView.SCROLLBAR_POSITION_LEFT : RecyclerListView.SCROLLBAR_POSITION_RIGHT);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        frameLayout.addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         listView.setOnItemClickListener((view, position) -> {
             if (position == deleteAllRow) {
@@ -199,6 +288,37 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
             } else if (position == blockUserRow) {
                 if (currentType == TYPE_BLOCKED) {
                     presentFragment(new DialogOrContactPickerActivity());
+                } else if (currentType == TYPE_BLOCKED_CHANNELS) {
+                    Bundle args = new Bundle();
+                    args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_CHANNELS_ONLY);
+                    args.putBoolean("onlySelect", true);
+                    args.putBoolean("canSelectTopics", false);
+                    args.putBoolean("allowSwitchAccount", true);
+                    args.putBoolean("checkCanWrite", false);
+                    DialogsActivity dialogsActivity = new DialogsActivity(args);
+                    dialogsActivity.setDelegate((fragment, dids, message, param, notify, scheduleDate, scheduleRepeatPeriod, topicsFragment) -> {
+                        if (dids == null || dids.isEmpty()) {
+                            return false;
+                        }
+                        long dialogId = dids.get(0).dialogId;
+                        if (dialogId >= 0) {
+                            return false;
+                        }
+                        AyuFilter.blockPeer(dialogId);
+                        if (uidArray == null) {
+                            uidArray = new ArrayList<>();
+                        }
+                        if (!uidArray.contains(dialogId)) {
+                            uidArray.add(dialogId);
+                        }
+                        updateRows();
+                        if (delegate != null) {
+                            delegate.didUpdateUserList(uidArray, true);
+                        }
+                        fragment.finishFragment();
+                        return true;
+                    });
+                    presentFragment(dialogsActivity);
                 } else {
                     Bundle args = new Bundle();
                     args.putBoolean(isAlwaysShare ? "isAlwaysShare" : "isNeverShare", true);
@@ -282,6 +402,17 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
             }
         }
 
+        if (currentType == TYPE_BLOCKED_CHANNELS) {
+            if (uidArray == null || uidArray.isEmpty()) {
+                emptyView.showTextView();
+            }
+            if (AyuFilter.getBlockedChannelsCount() != uidArray.size()) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    BulletinFactory.of(PrivacyUsersActivity.this).createSimpleBulletin(R.raw.chats_infotip, LocaleController.getString(R.string.BlockChannelsUnavailable)).show();
+                }, 350);
+            }
+        }
+
         updateRows();
         return fragmentView;
     }
@@ -297,7 +428,15 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
         ItemOptions.makeOptions(this, view)
             .setScrimViewBackground(new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundWhite)))
             .addIf(currentType == TYPE_BLOCKED, 0, LocaleController.getString(R.string.Unblock), () -> getMessagesController().unblockPeer(uid))
-            .addIf(currentType != TYPE_BLOCKED, currentType == TYPE_PRIVACY ? R.drawable.msg_user_remove : 0, LocaleController.getString(R.string.Remove), true, () -> {
+            .addIf(currentType == TYPE_BLOCKED_CHANNELS, 0, LocaleController.getString(R.string.UnblockChannel), () -> {
+                AyuFilter.unblockPeer(uid);
+                uidArray.remove(uid);
+                updateRows();
+                if (uidArray.isEmpty()) {
+                    finishFragment();
+                }
+            })
+            .addIf(currentType != TYPE_BLOCKED && currentType != TYPE_BLOCKED_CHANNELS, currentType == TYPE_PRIVACY ? R.drawable.msg_user_remove : 0, LocaleController.getString(R.string.Remove), true, () -> {
                 uidArray.remove(uid);
                 updateRows();
                 if (delegate != null) {
@@ -316,6 +455,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
         blockUserRow = -1;
         usersHeaderRow = -1;
         blockUserDetailRow = -1;
+        blockedChannelsDetailRow = -1;
         deleteAllRow = -1;
         if (!blockedUsersActivity || getMessagesController().totalBlockedCount >= 0) {
             blockUserRow = rowCount++;
@@ -330,15 +470,20 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                 count = uidArray.size();
             }
             if (count != 0) {
-                if (currentType == TYPE_BLOCKED) {
+                if (currentType == TYPE_BLOCKED_CHANNELS) {
+                    blockedChannelsDetailRow = rowCount++;
+                }
+                if (currentType == TYPE_BLOCKED || currentType == TYPE_BLOCKED_CHANNELS) {
                     usersHeaderRow = rowCount++;
                 }
                 usersStartRow = rowCount;
                 rowCount += count;
                 usersEndRow = rowCount;
                 usersDetailRow = rowCount++;
-                if (currentType != TYPE_BLOCKED) {
+                if (currentType != TYPE_BLOCKED && currentType != TYPE_BLOCKED_CHANNELS) {
                     deleteAllRow = rowCount++;
+                } else {
+                    deleteAllRow = -1;
                 }
             } else {
                 usersHeaderRow = -1;
@@ -478,8 +623,14 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                                 subtitle = LocaleController.getString(R.string.MegaLocation);
                             } else if (!ChatObject.isPublic(chat)) {
                                 subtitle = LocaleController.getString(R.string.MegaPrivate);
+                                 if (ChatObject.isChannelAndNotMegaGroup(chat)) {
+                                    subtitle = LocaleController.getString(R.string.ChannelPrivate);
+                                 }
                             } else {
                                 subtitle = LocaleController.getString(R.string.MegaPublic);
+                                 if (ChatObject.isChannelAndNotMegaGroup(chat)) {
+                                    subtitle = LocaleController.getString(R.string.ChannelPublic);
+                                 }
                             }
                             userCell.setData(chat, null, subtitle, position != usersEndRow - 1);
                         }
@@ -490,10 +641,27 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                     if (position == blockUserDetailRow) {
                         if (currentType == TYPE_BLOCKED) {
                             privacyCell.setFixedSize(0);
-                            privacyCell.setText(LocaleController.getString(R.string.BlockedUsersInfo));
+                            String link = LocaleController.getString(R.string.ShadowBan);
+                            String fullText = LocaleController.getString(R.string.BlockedUsersInfo) + " **" + link + " >**";
+                            privacyCell.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(fullText, () -> {
+                                presentFragment(new RegexFiltersSettingActivity());
+                            }), true));
                         } else {
                             privacyCell.setFixedSize(8);
                             privacyCell.setText(null);
+                        }
+                    } else if (position == blockedChannelsDetailRow) {
+                        privacyCell.setFixedSize(0);
+                        String description = LocaleController.getString(R.string.BlockedChannelsInfo);
+                        String link = LocaleController.getString(R.string.RegexFilters);
+                        String fullText = String.format(description, " **" + link + " >**");
+                        privacyCell.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(fullText, () -> {
+                            presentFragment(new RegexFiltersSettingActivity());
+                        }), true));
+                        if (usersStartRow == -1) {
+                            privacyCell.setBackground(Theme.getThemedDrawableByKey(mContext, R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow));
+                        } else {
+                            privacyCell.setBackground(Theme.getThemedDrawableByKey(mContext, R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow));
                         }
                     } else if (position == usersDetailRow) {
                         privacyCell.setFixedSize(12);
@@ -514,6 +682,8 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                     if (position == usersHeaderRow) {
                         if (currentType == TYPE_BLOCKED) {
                             headerCell.setText(LocaleController.formatPluralString("BlockedUsersCount", getMessagesController().totalBlockedCount));
+                        } else if (currentType == TYPE_BLOCKED_CHANNELS) {
+                            headerCell.setText(LocaleController.formatPluralString("BlockedChannelsCount", uidArray.size()));
                         } else {
                             headerCell.setText(LocaleController.getString(R.string.PrivacyExceptions));
                         }
@@ -530,7 +700,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                 return 3;
             } else if (position == blockUserRow) {
                 return 2;
-            } else if (position == blockUserDetailRow || position == usersDetailRow) {
+            } else if (position == blockUserDetailRow || position == blockedChannelsDetailRow || position == usersDetailRow) {
                 return 1;
             } else {
                 return 0;
@@ -542,65 +712,81 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
-        ThemeDescription.ThemeDescriptionDelegate cellDelegate = () -> {
-            if (listView != null) {
-                int count = listView.getChildCount();
-                for (int a = 0; a < count; a++) {
-                    View child = listView.getChildAt(a);
-                    if (child instanceof ManageChatUserCell) {
-                        ((ManageChatUserCell) child).update(0);
-                    }
-                }
-            }
-        };
+        ThemeDescription.ThemeDescriptionDelegate cellDelegate = this::cellDelegateThemeColors;
 
 
-        themeDescriptions.add(new ThemeDescription(fragmentView, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundGray));
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{ManageChatUserCell.class, ManageChatTextCell.class, HeaderCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
 
 //        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_actionBarDefault));
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_LISTGLOWCOLOR, null, null, null, null, Theme.key_actionBarDefault));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_ITEMSCOLOR, null, null, null, null, Theme.key_actionBarDefaultIcon));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_TITLECOLOR, null, null, null, null, Theme.key_actionBarDefaultTitle));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SELECTORCOLOR, null, null, null, null, Theme.key_actionBarDefaultSelector));
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
 
         themeDescriptions.add(new ThemeDescription(emptyView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_emptyListPlaceholder));
         themeDescriptions.add(new ThemeDescription(emptyView, ThemeDescription.FLAG_PROGRESSBAR, null, null, null, null, Theme.key_progressCircle));
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_BACKGROUNDFILTER, new Class[]{ShadowSectionCell.class}, null, null, null, Theme.key_windowBackgroundGrayShadow));
 
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{ManageChatUserCell.class}, new String[]{"nameTextView"}, null, null, null, Theme.key_windowBackgroundWhiteBlackText));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{ManageChatUserCell.class}, new String[]{"statusColor"}, null, null, cellDelegate, Theme.key_windowBackgroundWhiteGrayText));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{ManageChatUserCell.class}, new String[]{"statusOnlineColor"}, null, null, cellDelegate, Theme.key_windowBackgroundWhiteBlueText));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{ManageChatUserCell.class}, null, Theme.avatarDrawables, null, Theme.key_avatar_text));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundRed));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundOrange));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundViolet));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundGreen));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundCyan));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundBlue));
-        themeDescriptions.add(new ThemeDescription(null, 0, null, null, null, cellDelegate, Theme.key_avatar_backgroundPink));
 
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{HeaderCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueHeader));
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CHECKTAG, new Class[]{ManageChatTextCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlackText));
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CHECKTAG, new Class[]{ManageChatTextCell.class}, new String[]{"imageView"}, null, null, null, Theme.key_windowBackgroundWhiteGrayIcon));
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CHECKTAG, new Class[]{ManageChatTextCell.class}, new String[]{"imageView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueButton));
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CHECKTAG, new Class[]{ManageChatTextCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueIcon));
 
         return themeDescriptions;
+    }
+
+    @Nullable
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
     }
 
     @Override
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
     @Override
-    public void onInsets(int left, int top, int right, int bottom) {
-        listView.setPadding(0, 0, 0, bottom);
-        listView.setClipToPadding(false);
+    public void onThemeColorsChanged() {
+        try {
+            if (emptyView != null) {
+                emptyView.setProgressBarColor(Theme.getColor(Theme.key_progressCircle));
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        try {
+            super.onThemeColorsChanged();
+            cellDelegateThemeColors();
+
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void cellDelegateThemeColors() {
+    }
+
+    /** theme editor: colors this page shows (former ThemeDescription keys) */
+    @Override
+    public void addThemeColorKeys(HashSet<Integer> keys) {
+        super.addThemeColorKeys(keys);
+        keys.add(Theme.key_windowBackgroundWhiteBlueIcon);
+        keys.add(Theme.key_windowBackgroundWhiteBlueButton);
+        keys.add(Theme.key_windowBackgroundWhiteGrayIcon);
+        keys.add(Theme.key_windowBackgroundWhiteBlackText);
+        keys.add(Theme.key_windowBackgroundWhiteBlueHeader);
+        keys.add(Theme.key_avatar_backgroundPink);
+        keys.add(Theme.key_avatar_backgroundBlue);
+        keys.add(Theme.key_avatar_backgroundCyan);
+        keys.add(Theme.key_avatar_backgroundGreen);
+        keys.add(Theme.key_avatar_backgroundViolet);
+        keys.add(Theme.key_avatar_backgroundOrange);
+        keys.add(Theme.key_avatar_backgroundRed);
+        keys.add(Theme.key_avatar_text);
+        keys.add(Theme.key_windowBackgroundGrayShadow);
+        keys.add(Theme.key_listSelector);
+        keys.add(Theme.key_actionBarDefaultSelector);
+        keys.add(Theme.key_actionBarDefaultTitle);
+        keys.add(Theme.key_actionBarDefaultIcon);
+        keys.add(Theme.key_actionBarDefault);
     }
 }

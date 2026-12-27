@@ -2,12 +2,14 @@ package org.telegram.ui.Cells;
 
 import static com.google.zxing.common.detector.MathUtils.distance;
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.ActionBar.FloatingToolbar.STYLE_THEME;
 import static org.telegram.ui.ActionBar.Theme.key_chat_inTextSelectionHighlight;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.CornerPathEffect;
@@ -45,6 +47,7 @@ import androidx.annotation.NonNull;
 import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import org.jetbrains.annotations.NotNull;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Emoji;
@@ -57,18 +60,34 @@ import org.telegram.messenger.RichMessageLayout;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.FloatingActionMode;
 import org.telegram.ui.ActionBar.FloatingToolbar;
 import org.telegram.ui.iv.RichTextCell;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ArticleViewer;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.CornerPath;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LinkPath;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.RestrictedLanguagesSelectActivity;
 
 import java.util.ArrayList;
+
+import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.llm.LlmConfig;
+import tw.nekomimi.nekogram.translate.Translator;
+import tw.nekomimi.nekogram.translate.TranslatorKt;
+import tw.nekomimi.nekogram.utils.AlertUtil;
+import tw.nekomimi.nekogram.utils.ProxyUtil;
+import xyz.nextalone.nagram.NaConfig;
+import xyz.nextalone.nagram.helper.SystemAiServiceHelper;
+
+import static com.google.zxing.common.detector.MathUtils.distance;
+import static org.telegram.ui.ActionBar.FloatingToolbar.STYLE_THEME;
+import static org.telegram.ui.ActionBar.Theme.key_chat_inTextSelectionHighlight;
 
 public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.SelectableView> {
 
@@ -278,7 +297,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
                 selectedView = newView;
                 try {
-                    textSelectionOverlay.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                    if (!NekoConfig.disableVibration.Bool()) textSelectionOverlay.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
                 } catch (Exception ignored) {}
                 AndroidUtilities.cancelRunOnUIThread(showActionsRunnable);
                 AndroidUtilities.runOnUIThread(showActionsRunnable);
@@ -516,6 +535,39 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
     private ActionBarPopupWindow popupWindow;
     private ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout;
     private TextView deleteView;
+    private final ArrayList<TextView> popupItemViews = new ArrayList<>();
+    private int popupSelectorColor;
+
+    /** the copy / cut / paste popup recolors itself on theme changes through getThemedColor (subclasses may override it) */
+    private class SelectionPopupLayout extends ActionBarPopupWindow.ActionBarPopupWindowLayout implements Theme.Colorable {
+
+        SelectionPopupLayout(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void updateColors() {
+            try {
+                setBackgroundColor(TextSelectionHelper.this.getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+                final int textColor = TextSelectionHelper.this.getThemedColor(Theme.key_actionBarDefaultSubmenuItem);
+                final int selectorColor = TextSelectionHelper.this.getThemedColor(Theme.key_listSelector);
+                final boolean selectorChanged = selectorColor != popupSelectorColor;
+                popupSelectorColor = selectorColor;
+                for (int i = 0; i < popupItemViews.size(); ++i) {
+                    final TextView view = popupItemViews.get(i);
+                    if (view == null) {
+                        continue;
+                    }
+                    view.setTextColor(textColor);
+                    if (selectorChanged && view.getBackground() != null) {
+                        Theme.setSelectorDrawableColor(view.getBackground(), selectorColor, true);
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
+    }
     private Rect popupRect;
 
     protected final Runnable showActionsRunnable = () -> {
@@ -550,7 +602,9 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 if (!movingHandle && isInSelectionMode() && canShowActions()) {
                     if (popupLayout == null) {
                         popupRect = new android.graphics.Rect();
-                        popupLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(textSelectionOverlay.getContext());
+                        popupLayout = new SelectionPopupLayout(textSelectionOverlay.getContext());
+                        popupItemViews.clear();
+                        popupSelectorColor = 0;
                         popupLayout.setPadding(dp(1), dp(1), dp(1), dp(1));
                         popupLayout.setBackgroundDrawable(textSelectionOverlay.getContext().getResources().getDrawable(R.drawable.menu_copy));
                         popupLayout.setAnimationEnabled(false);
@@ -565,13 +619,14 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                         popupLayout.setShownFromBottom(false);
 
                         deleteView = new TextView(textSelectionOverlay.getContext());
-                        deleteView.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
+                        deleteView.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
                         deleteView.setGravity(Gravity.CENTER_VERTICAL);
                         deleteView.setPadding(dp(20), 0, dp(20), 0);
                         deleteView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
                         deleteView.setTypeface(AndroidUtilities.bold());
                         deleteView.setText(textSelectionOverlay.getContext().getString(android.R.string.copy));
                         deleteView.setTextColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem));
+                        popupItemViews.add(deleteView);
                         deleteView.setOnClickListener(v -> {
                             copyText();
                         });
@@ -579,13 +634,14 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
                         if (canCut()) {
                             TextView cutView = new TextView(textSelectionOverlay.getContext());
-                            cutView.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
+                            cutView.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
                             cutView.setGravity(Gravity.CENTER_VERTICAL);
                             cutView.setPadding(dp(20), 0, dp(20), 0);
                             cutView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
                             cutView.setTypeface(AndroidUtilities.bold());
                             cutView.setText(textSelectionOverlay.getContext().getString(android.R.string.cut));
                             cutView.setTextColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem));
+                            popupItemViews.add(cutView);
                             cutView.setOnClickListener(v -> {
                                 onCutAction();
                                 hideActions();
@@ -595,13 +651,14 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
                         if (canPaste()) {
                             TextView pasteView = new TextView(textSelectionOverlay.getContext());
-                            pasteView.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
+                            pasteView.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
                             pasteView.setGravity(Gravity.CENTER_VERTICAL);
                             pasteView.setPadding(dp(20), 0, dp(20), 0);
                             pasteView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
                             pasteView.setTypeface(AndroidUtilities.bold());
                             pasteView.setText(textSelectionOverlay.getContext().getString(android.R.string.paste));
                             pasteView.setTextColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem));
+                            popupItemViews.add(pasteView);
                             pasteView.setOnClickListener(v -> {
                                 onPasteAction();
                                 hideActions();
@@ -1539,16 +1596,18 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
     }
 
     private static final int TRANSLATE = 3;
+    private static final int ADD_TO_FILTER = 4;
     private ActionMode.Callback createActionCallback() {
         final ActionMode.Callback callback = new ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
                 menu.add(Menu.NONE, android.R.id.copy, 0, android.R.string.copy);
                 menu.add(Menu.NONE, R.id.menu_quote, 1, LocaleController.getString(R.string.Quote));
-                menu.add(Menu.NONE, TRANSLATE, 2, LocaleController.getString(R.string.TranslateMessage));
+                menu.add(Menu.NONE, TRANSLATE, 2, LlmConfig.isLLMTranslatorAvailable() ? getString(R.string.TranslateMessageLLM) : getString(R.string.TranslateMessage));
                 menu.add(Menu.NONE, android.R.id.cut, 3, android.R.string.cut);
                 menu.add(Menu.NONE, android.R.id.paste, 4, android.R.string.paste);
                 menu.add(Menu.NONE, android.R.id.selectAll, 5, android.R.string.selectAll);
+                menu.add(Menu.NONE, ADD_TO_FILTER, 6, getString(R.string.AddToFilter));
                 return true;
             }
 
@@ -1574,7 +1633,9 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     } else {
                         selectAllItem.setVisible(true);
                     }
+                    menu.getItem(2).setVisible(selectedView instanceof View);
                 }
+                // NekoX: Merge 8.5.0, remove due to removing LanguageDetector
                 MenuItem cutItem = menu.findItem(android.R.id.cut);
                 if (cutItem != null) {
                     cutItem.setVisible(canCut());
@@ -1583,7 +1644,11 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 if (pasteItem != null) {
                     pasteItem.setVisible(canPaste() && clipboardHasContent());
                 }
-                if (onTranslateListener != null && LanguageDetector.hasSupport() && getSelectedText() != null) {
+                MenuItem addToFilterItem = menu.findItem(ADD_TO_FILTER);
+                if (addToFilterItem != null) {
+                    addToFilterItem.setVisible(canShowAddToFilter());
+                }
+                if (LanguageDetector.hasSupport() && getSelectedText() != null) {
                     LanguageDetector.detectLanguage(getSelectedText().toString(), lng -> {
                         translateFromLanguage = lng;
                         updateTranslateButton(menu);
@@ -1608,12 +1673,10 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     return;
                 }
                 translateItem.setVisible(
-                    onTranslateListener != null && (
-                        (
-                            translateFromLanguage != null &&
-                            !RestrictedLanguagesSelectActivity.getRestrictedLanguages().contains(translateFromLanguage)
-                        ) || !LanguageDetector.hasSupport()
-                    )
+                    (
+                        translateFromLanguage != null &&
+                        !RestrictedLanguagesSelectActivity.getRestrictedLanguages().contains(translateFromLanguage)
+                    ) || !LanguageDetector.hasSupport()
                 );
             }
 
@@ -1642,11 +1705,30 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     AndroidUtilities.runOnUIThread(showActionsRunnable);
                     return true;
                 } else if (itemId == TRANSLATE) {
-                    if (onTranslateListener != null) {
-                        String translateToLanguage = LocaleController.getInstance().getCurrentLocale().getLanguage();
-                        onTranslateListener.run(getSelectedText(), translateFromLanguage, translateToLanguage, () -> showActions());
+                    CharSequence textS = getSelectedText();
+                    if (textS == null) {
+                        return true;
                     }
-                    hideActions();
+                    String urlFinal = textS.toString();
+                    Activity activity = ProxyUtil.getOwnerActivity((((View) selectedView).getContext()));
+                    AlertDialog pro = AlertUtil.showProgress(activity);
+                    pro.show();
+                    Translator.translate(TranslatorKt.getCode2Locale(NekoConfig.translateToLang.String()), urlFinal, LlmConfig.isLLMTranslatorAvailable() ? Translator.providerLLMTranslator : 0, new Translator.Companion.TranslateCallBack() {
+                        @Override
+                        public void onSuccess(@NotNull String translation) {
+                            pro.dismiss();
+                            AlertUtil.showCopyAlert(activity, translation);
+                        }
+
+                        @Override
+                        public void onFailed(boolean unsupported, @NotNull String message) {
+                            pro.dismiss();
+                            AlertUtil.showTransFailedDialog(activity, unsupported, message, () -> {
+                                pro.show();
+                                Translator.translate(urlFinal, this);
+                            });
+                        }
+                    });
                     return true;
                 } else if (itemId == R.id.menu_quote) {
                     quoteText();
@@ -1659,6 +1741,9 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 } else if (itemId == android.R.id.paste) {
                     onPasteAction();
                     hideActions();
+                    return true;
+                } else if (itemId == ADD_TO_FILTER) {
+                    addToFilter();
                     return true;
                 } else {
                     clear();
@@ -1795,6 +1880,29 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
         if (str == null) {
             return;
         }
+    }
+
+    protected void addToFilter() {
+        if (!isInSelectionMode()) {
+            return;
+        }
+        CharSequence str = getSelectedText();
+        if (str == null) {
+            return;
+        }
+        onAddToFilterClick(str.toString());
+        hideActions();
+        clear(true);
+    }
+
+    protected boolean canShowAddToFilter() {
+        return false;
+    }
+
+    protected void onAddToFilterClick(String text) {
+    }
+
+    protected void searchText(CharSequence text) {
     }
 
     protected CharSequence getSelectedText() {
@@ -1972,8 +2080,15 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
 
     public static class Callback {
-        public void onStateChanged(boolean isSelected){};
-        public void onTextCopied(){};
+        public void onStateChanged(boolean isSelected) {
+        }
+
+        ;
+
+        public void onTextCopied() {
+        }
+
+        ;
     }
 
     protected void fillLayoutForOffset(int offset, LayoutBlock layoutBlock) {
@@ -2371,7 +2486,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             x -= offsetX;
             y -= offsetY;
 
-            StaticLayout lastLayout;
+            Layout lastLayout;
             float yOffset = 0;
 
             boolean isDescription = maybe ? maybeIsDescription : this.isDescription;
@@ -2387,8 +2502,8 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     return -1;
                 }
                 TextLayoutBlock lastBlock = rich.textBlocks.get(rich.textBlocks.size() - 1);
-                Layout l = lastBlock.getLayout();
-                lastLayout = l instanceof StaticLayout ? (StaticLayout) l : null;
+                // Any Layout: a widget's selectable text is a Layout of its own (WidgetText), not a StaticLayout.
+                lastLayout = lastBlock.getLayout();
                 yOffset = lastBlock.getY();
             } else if (cell.hasCaptionLayout()) {
                 MessageObject.TextLayoutBlock lastBlock = cell.getCaptionLayout().textLayoutBlocks.get(cell.getCaptionLayout().textLayoutBlocks.size() - 1);
@@ -2512,7 +2627,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                         }
                         layoutBlock.xOffset = -(block.isRtl() ? (int) Math.ceil(captionLayout.textXOffset) - offsetX : 0);
                         if (block.code && !block.quote) {
-                            layoutBlock.xOffset += dp(8);
+                            layoutBlock.xOffset += block.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                         }
                         layoutBlock.charOffset = block.charactersOffset;
                         return;
@@ -2534,7 +2649,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     }
                     layoutBlock.xOffset = -(block.isRtl() ? (int) Math.ceil(messageObject.textXOffset) - offsetX : 0);
                     if (block.code && !block.quote) {
-                        layoutBlock.xOffset += dp(8);
+                        layoutBlock.xOffset += block.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                     }
                     layoutBlock.charOffset = block.charactersOffset;
                     return;
@@ -2600,7 +2715,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     }
                     layoutBlock.xOffset = -(firstBlock.isRtl() ? (int) Math.ceil(captionLayout.textXOffset) - offsetX : 0);
                     if (firstBlock.code && !firstBlock.quote) {
-                        layoutBlock.xOffset += dp(8);
+                        layoutBlock.xOffset += firstBlock.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                     }
                     layoutBlock.charOffset = 0;
                     return;
@@ -2618,7 +2733,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                         }
                         layoutBlock.xOffset = -(block.isRtl() ? (int) Math.ceil(captionLayout.textXOffset) - offsetX : 0);
                         if (block.code && !block.quote) {
-                            layoutBlock.xOffset += dp(8);
+                            layoutBlock.xOffset += block.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                         }
                         layoutBlock.charOffset = block.charactersOffset;
                         return;
@@ -2644,7 +2759,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 }
                 layoutBlock.xOffset = -(firstBlock.isRtl() ? (int) Math.ceil(messageObject.textXOffset) - offsetX : 0);
                 if (firstBlock.code && !firstBlock.quote) {
-                    layoutBlock.xOffset += dp(8);
+                    layoutBlock.xOffset += firstBlock.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                 }
                 layoutBlock.charOffset = 0;
                 return;
@@ -2662,7 +2777,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                     }
                     layoutBlock.xOffset = -(block.isRtl() ? (int) Math.ceil(messageObject.textXOffset) - offsetX : 0);
                     if (block.code && !block.quote) {
-                        layoutBlock.xOffset += dp(8);
+                        layoutBlock.xOffset += block.compactCode ? dp(MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD) : dp(8);
                     }
                     layoutBlock.charOffset = block.charactersOffset;
                     return;

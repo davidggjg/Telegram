@@ -56,6 +56,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import xyz.nextalone.nagram.NaConfig;
+
 public class ProfileStoriesView extends View implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int CIRCLES_MAX = 3;
@@ -201,6 +203,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     }
 
     private void updateStories(boolean animated, boolean asUpdate) {
+        if (NaConfig.INSTANCE.getDisableStories().Bool()) return;
         if (isTopic) {
             return;
         }
@@ -901,8 +904,8 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
     private void drawArc(Canvas canvas, RectF oval, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
         boolean isForum = ChatObject.isForum(UserConfig.selectedAccount, dialogId);
-        if (isForum) {
-            float r = oval.height() * 0.32f;
+        if (isForum || (xyz.nextalone.nagram.NaConfig.INSTANCE.getAvatarCorners().Float() != 28.0f && expandProgress < 0.2f)) {
+            float r = org.telegram.messenger.AvatarCornerHelper.getAvatarRoundRadiusPx(oval.height() + dp(4), isForum);
             if (Math.abs(sweepAngle) == 360) {
                 canvas.drawRoundRect(oval, r, r, paint);
                 return;
@@ -1055,7 +1058,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             circles.get(i).imageReceiver.onAttachedToWindow();
         }
 
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesUpdated);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.storiesUpdated);
     }
 
     @Override

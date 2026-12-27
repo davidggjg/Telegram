@@ -8,6 +8,7 @@
 
 package org.telegram.ui.Cells;
 
+import org.telegram.messenger.FileLog;
 import android.content.Context;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -18,6 +19,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.AvatarCornerHelper;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -26,13 +28,14 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CheckBox2;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.URLSpanNoUnderline;
 
-public class AdminedChannelCell extends FrameLayout {
+public class AdminedChannelCell extends FrameLayout implements Theme.Colorable {
 
     private BackupImageView avatarImageView;
     private SimpleTextView nameTextView;
@@ -49,7 +52,7 @@ public class AdminedChannelCell extends FrameLayout {
 
         avatarDrawable = new AvatarDrawable();
         avatarImageView = new BackupImageView(context);
-        avatarImageView.setRoundRadius(AndroidUtilities.dp(24));
+        avatarImageView.setRoundRadius(AvatarCornerHelper.getAvatarRoundRadius(48.0f));
         addView(avatarImageView, LayoutHelper.createFrame(48, 48, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 0 : 12 + padding, 6, LocaleController.isRTL ? 12 + padding : 0, 6));
 
         if (needCheck) {
@@ -62,14 +65,14 @@ public class AdminedChannelCell extends FrameLayout {
 
         int leftPadding = onClickListener == null ? 24 : 62;
         nameTextView = new SimpleTextView(context);
-        nameTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        ThemeBind.textColor(nameTextView, Theme.key_windowBackgroundWhiteBlackText);
         nameTextView.setTextSize(17);
         nameTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
         addView(nameTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? leftPadding : 73 + padding, 9.5f, LocaleController.isRTL ? 73 + padding: leftPadding, 0));
 
         statusTextView = new SimpleTextView(context);
         statusTextView.setTextSize(14);
-        statusTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        ThemeBind.textColor(statusTextView, Theme.key_windowBackgroundWhiteGrayText);
         statusTextView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
         statusTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
         addView(statusTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 20, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? leftPadding : 73 + padding, 32.5f, LocaleController.isRTL ? 73 + padding : leftPadding, 6));
@@ -79,8 +82,8 @@ public class AdminedChannelCell extends FrameLayout {
             deleteButton.setScaleType(ImageView.ScaleType.CENTER);
             deleteButton.setImageResource(R.drawable.msg_panel_clear);
             deleteButton.setOnClickListener(onClickListener);
-            deleteButton.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)));
-            deleteButton.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), PorterDuff.Mode.MULTIPLY));
+            ThemeBind.selectorBackground(deleteButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector));
+            ThemeBind.colorFilter(deleteButton, Theme.key_windowBackgroundWhiteGrayText, PorterDuff.Mode.MULTIPLY);
             addView(deleteButton, LayoutHelper.createFrame(48, 48, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, LocaleController.isRTL ? 7 : 0, 6, LocaleController.isRTL ? 0 : 7, 0));
         }
     }
@@ -88,6 +91,7 @@ public class AdminedChannelCell extends FrameLayout {
     public void setChannel(TLRPC.Chat channel, boolean last) {
         final String url = MessagesController.getInstance(currentAccount).linkPrefix + "/";
         currentChannel = channel;
+        avatarImageView.setRoundRadius(AvatarCornerHelper.getAvatarRoundRadius(48.0f, channel != null && (ChatObject.isForum(channel) || ChatObject.isMonoForum(channel))));
         avatarDrawable.setInfo(currentAccount, channel);
         nameTextView.setText(channel.title);
         SpannableStringBuilder stringBuilder = new SpannableStringBuilder(url + ChatObject.getPublicUsername(channel));
@@ -99,6 +103,7 @@ public class AdminedChannelCell extends FrameLayout {
 
     public void update() {
         avatarDrawable.setInfo(currentAccount, currentChannel);
+        avatarImageView.setRoundRadius(AvatarCornerHelper.getAvatarRoundRadius(48.0f, currentChannel != null && (ChatObject.isForum(currentChannel) || ChatObject.isMonoForum(currentChannel))));
         avatarImageView.invalidate();
     }
 
@@ -130,5 +135,29 @@ public class AdminedChannelCell extends FrameLayout {
 
     public void setChecked(boolean checked, boolean animated) {
         checkBox.setChecked(checked, animated);
+    }
+
+    private int lastAvatarColorsHash;
+
+    @Override
+    public void updateColors() {
+        try {
+            // avatarDrawable.setInfo() rebuilds the initials: only when the avatar colors changed
+            int hash = 0;
+            for (int i = 0; i < Theme.keys_avatar_background.length; ++i) {
+                hash = hash * 31 + Theme.getColor(Theme.keys_avatar_background[i]);
+            }
+            if (hash != lastAvatarColorsHash) {
+                lastAvatarColorsHash = hash;
+                if (currentChannel != null) {
+                    update();
+                }
+            }
+            if (statusTextView != null) {
+                statusTextView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 }

@@ -16,8 +16,6 @@
 
 package androidx.recyclerview.widget;
 
-import static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP_PREFIX;
-
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.PointF;
@@ -34,6 +32,8 @@ import androidx.core.os.TraceCompat;
 import androidx.core.view.ViewCompat;
 
 import java.util.List;
+
+import static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP_PREFIX;
 
 /**
  * A {@link RecyclerView.LayoutManager} implementation which provides
@@ -2618,5 +2618,15 @@ public class LinearLayoutManager extends RecyclerView.LayoutManager implements
 
     public void setNeedFixEndGap(boolean needFixEndGap) {
         this.needFixEndGap = needFixEndGap;
+    }
+
+    // same as scrollToPositionWithOffset, but without requestLayout: to be called from inside onLayoutChildren
+    public void setPendingScrollPositionNoLayout(int position, int offset, boolean bottom) {
+        mPendingScrollPosition = position;
+        mPendingScrollPositionOffset = offset;
+        mPendingScrollPositionBottom = bottom;
+        if (mPendingSavedState != null) {
+            mPendingSavedState.invalidateAnchor();
+        }
     }
 }

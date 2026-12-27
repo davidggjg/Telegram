@@ -1,46 +1,66 @@
-## Telegram messenger for Android
+# Nagram XF
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+A fork of [Nagram X](https://github.com/risin42/NagramX) with additional features.
+Includes most features from exteraGram and AyuGram.
 
-## Creating your Telegram Application
+## Sponsor
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+* [Sponsor NagramXF (Afdian / Crypto)](https://nagramxf.com/donate)
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+## Download
 
-### API, Protocol documentation
+* [Telegram Channel](https://t.me/NagramXF)
+* [Telegram Beta Channel](https://t.me/NagramXFBetaAPKs)
+* [GitHub Releases](https://github.com/Keeperorowner/NagramXF/releases)
 
-Telegram API manuals: https://core.telegram.org/api
+## Compilation Guide
 
-MTproto protocol manuals: https://core.telegram.org/mtproto
+1. Clone the repository with its submodules:
 
-### Compilation Guide
+    ```bash
+    git clone --recursive --shallow-submodules https://github.com/Keeperorowner/NagramXF.git NagramXF
+    ```
 
-**Note**: In order to support [reproducible builds](https://core.telegram.org/reproducible-builds), this repo contains dummy release.keystore,  google-services.json and filled variables inside BuildVars.java. Before publishing your own APKs please make sure to replace all these files with your own.
+    If you already cloned the repository without submodules, run:
 
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
+    ```bash
+    git submodule update --init --recursive --depth=1
+    ```
 
-1. Clone the Telegram source code with its submodules:
-   ```bash
-   git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git Telegram
+2. Obtain API credentials (`TELEGRAM_APP_ID` and `TELEGRAM_APP_HASH`) from [Telegram Developer Portal](https://my.telegram.org/auth). Create `local.properties` in the project root with:
+
+   ```properties
+   TELEGRAM_APP_ID=<your_telegram_app_id>
+   TELEGRAM_APP_HASH=<your_telegram_app_hash>
    ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
-   ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
+
+3. For APK signing: Replace `release.keystore` with your keystore and add signing configuration to `local.properties`:
+
+   ```properties
+   KEYSTORE_PASS=<your_keystore_password>
+   ALIAS_NAME=<your_alias_name>
+   ALIAS_PASS=<your_alias_password>
    ```
-2. Copy your release.keystore into TMessagesProj/config
-3. Fill out RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_STORE_PASSWORD in gradle.properties to access your  release.keystore
-4.  Go to https://console.firebase.google.com/, create two android apps with application IDs org.telegram.messenger and org.telegram.messenger.beta, turn on firebase messaging and download google-services.json, which should be copied to the same folder as TMessagesProj.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java – there’s a link for each of the variables showing where and which data to obtain.
-7. You are ready to compile Telegram.
 
-### Localization
+4. For FCM support: Replace `TMessagesProj/google-services.json` with your own configuration file.
 
-We moved all translations to https://translations.telegram.org/en/android/. Please use it.
+5. Replace project-specific metadata:
+
+    - Set your Google Maps API key in the `com.google.android.maps.v2.API_KEY` meta-data entry in `TMessagesProj/src/main/AndroidManifest.xml`.
+    - Set `BaseRemoteHelper.CHANNEL_METADATA_ID` in `TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/remote/BaseRemoteHelper.java` to your metadata channel's numeric ID, without the `-100` prefix.
+
+6. Open the project in Android Studio to start building.
+
+## Notice
+
+This project reverse-engineered and uses some code from closed-source projects.
+
+For the functionality obtained through reverse engineering in this section, I listed the original developers as the contributors.
+
+## Acknowledgments
+
+- [NagramX](https://github.com/risin42/NagramX)
+- [AyuGram](https://github.com/AyuGram/AyuGram4A)
+- [Cherrygram](https://github.com/arsLan4k1390/Cherrygram)
+- [exteraGram](https://github.com/exteraSquad/exteraGram)
+- [OctoGram](https://github.com/OctoGramApp/OctoGram)
