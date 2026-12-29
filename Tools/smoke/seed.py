@@ -130,7 +130,7 @@ def downgrade(path):
     """Turns the database into one of VortexGram 13.1.1, to test updating from it."""
     db = sqlite3.connect(path)
     for table in ('dialog_filter_neko', 'dialog_filter_cache', 'news_feed_messages', 'news_feed_state',
-                  'onchain_offer_intents', 'widget_heights', 'widget_state'):
+                  'onchain_offer_intents', 'widget_heights', 'widget_state', 'dialog_filter'):
         db.execute('DROP TABLE IF EXISTS ' + table)
     for index in ('folder_pinned_date_idx_dialogs', 'folder_users_date_idx_dialogs', 'stickersets2_short_name',
                   'uid_type_date_mid_idx_media_topics_v2', 'unread_idx_messages_topics', 'unread_idx_messages_v2',

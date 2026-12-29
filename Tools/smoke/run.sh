@@ -98,6 +98,10 @@ pull_db
 python3 -I "$HERE/seed.py" database "$OUT/db/cache4.db" | tee -a "$OUT/result.txt"
 push_db
 VORTEX=/data/data/$PKG/databases/vortex-data
+if ! adb shell ls $VORTEX > /dev/null 2>&1; then
+  # A new installation creates it the first time a chat is opened.
+  launch; pause 15; link "tg://openmessage?chat_id=1500000003"; pause 8; adb shell am force-stop $PKG; pause 2
+fi
 for f in "" -wal -shm; do adb pull $VORTEX$f "$OUT/db/vortex-data$f" > /dev/null 2>&1; done
 python3 -I "$HERE/seed.py" deleted "$OUT/db/vortex-data" | tee -a "$OUT/result.txt"
 adb shell rm -f $VORTEX-wal $VORTEX-shm; push_owned "$OUT/db/vortex-data" $VORTEX

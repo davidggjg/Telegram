@@ -4014,6 +4014,16 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         firstMessagesLoaded = true;
+        if (clearOnLoad) {
+            // The messages of before stay on the screen until the first page is here. Nothing may be loaded after them:
+            // it would arrive in the new list, leaving out everything in between.
+            loading = true;
+            loadingForward = false;
+            for (int a = 0; a < 2; a++) {
+                forwardEndReached[a] = true;
+                cacheEndReached[a] = false;
+            }
+        }
         final Runnable load = () -> {
             if (isFeedSearch()) {
                 loadInitialFeedSearchResults();

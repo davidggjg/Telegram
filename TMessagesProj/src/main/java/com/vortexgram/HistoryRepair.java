@@ -225,7 +225,8 @@ public final class HistoryRepair {
             SQLiteCursor cursor = null;
             try {
                 SQLiteDatabase database = storage.getDatabase();
-                cursor = database.queryFinalized("SELECT max(mid) FROM messages_v2 WHERE uid = " + dialogId);
+                cursor = database.queryFinalized("SELECT max(ifnull((SELECT max(mid) FROM messages_v2 WHERE uid = " + dialogId
+                        + "), 0), ifnull((SELECT last_mid FROM dialogs WHERE did = " + dialogId + "), 0))");
                 int last = cursor.next() ? cursor.intValue(0) : 0;
                 cursor.dispose();
                 cursor = null;
