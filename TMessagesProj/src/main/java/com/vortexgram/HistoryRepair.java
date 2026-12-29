@@ -15,12 +15,14 @@ import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaDataController;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.ArrayList;
@@ -43,6 +45,7 @@ public final class HistoryRepair {
         /** The range already compared during this run. */
         int from, to;
         boolean checking, repaired;
+        long pausedUntil;
     }
 
     // only touched on the stage queue
@@ -52,14 +55,21 @@ public final class HistoryRepair {
     private HistoryRepair() {
     }
 
-    /** Called with every page of a chat that came from the device. */
-    public static void onDevicePage(int account, long dialogId, ArrayList<TLRPC.Message> messages) {
-        if (!DialogObject.isChatDialog(dialogId) || messages.isEmpty()
-                || ConnectionsManager.getInstance(account).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
+    /**
+     * Called with every page of a chat that came from the device: private chats, groups and channels alike.
+     *
+     * @param topicId the open topic of a group, 0 for the whole chat
+     */
+    public static void onDevicePage(int account, long dialogId, long topicId, ArrayList<TLRPC.Message> messages) {
+        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messages.isEmpty()
+                || ConnectionsManager.getInstance(account).getConnectionState() == ConnectionsManager.ConnectionStateWaitingForNetwork) {
             return;
         }
         MessagesController controller = MessagesController.getInstance(account);
-        if (LeftChats.isGone(controller.getChat(-dialogId))) {
+        if (dialogId > 0 ? controller.getUser(dialogId) == null : LeftChats.isGone(controller.getChat(-dialogId))) {
+            return;
+        }
+        if (topicId != 0 && !ChatObject.isForum(account, dialogId)) {
             return;
         }
         int min = Integer.MAX_VALUE, max = 0;
@@ -75,30 +85,47 @@ public final class HistoryRepair {
         }
         final int pageMin = min, pageMax = max;
         Utilities.stageQueue.postRunnable(() -> {
-            String key = UserConfig.getInstance(account).getClientUserId() + "_" + dialogId;
+            String key = UserConfig.getInstance(account).getClientUserId() + "_" + dialogId + "_" + topicId;
             State state = STATES.get(key);
             if (state == null) {
                 STATES.put(key, state = new State());
             }
-            if (state.checking || state.repaired || SystemClock.elapsedRealtime() < pausedUntil
+            if (state.checking || state.repaired || SystemClock.elapsedRealtime() < Math.max(pausedUntil, state.pausedUntil)
                     || pageMin >= state.from && pageMax <= state.to) {
                 return;
             }
             state.checking = true;
-            check(account, dialogId, state, pageMin, pageMax);
+            check(account, dialogId, topicId, state, pageMin, pageMax);
         });
     }
 
-    private static void check(int account, long dialogId, State state, int pageMin, int pageMax) {
+    private static TLObject request(int account, long dialogId, long topicId, int below) {
+        TLRPC.InputPeer peer = MessagesController.getInstance(account).getInputPeer(dialogId);
+        if (topicId != 0) {
+            TLRPC.TL_messages_getReplies req = new TLRPC.TL_messages_getReplies();
+            req.peer = peer;
+            req.msg_id = (int) topicId;
+            req.offset_id = below;
+            req.limit = PAGE_SIZE;
+            return req;
+        }
         TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
-        req.peer = MessagesController.getInstance(account).getInputPeer(dialogId);
-        req.offset_id = pageMax + 1;
+        req.peer = peer;
+        req.offset_id = below;
         req.limit = PAGE_SIZE;
+        return req;
+    }
+
+    private static void check(int account, long dialogId, long topicId, State state, int pageMin, int pageMax) {
+        TLObject req = request(account, dialogId, topicId, pageMax + 1);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> Utilities.stageQueue.postRunnable(() -> {
             state.checking = false;
             if (!(response instanceof TLRPC.messages_Messages)) {
-                long wait = error != null && error.text != null && error.text.startsWith("FLOOD_WAIT_") ? Utilities.parseInt(error.text) : 30;
-                pausedUntil = SystemClock.elapsedRealtime() + wait * 1000L;
+                if (error != null && error.text != null && error.text.startsWith("FLOOD_WAIT_")) {
+                    pausedUntil = SystemClock.elapsedRealtime() + Utilities.parseInt(error.text) * 1000L;
+                } else {
+                    state.pausedUntil = SystemClock.elapsedRealtime() + 30_000;
+                }
                 return;
             }
             ArrayList<TLRPC.Message> onServer = ((TLRPC.messages_Messages) response).messages;
@@ -110,11 +137,13 @@ public final class HistoryRepair {
                 if (message instanceof TLRPC.TL_messageEmpty || message.id <= 0 || message.id > pageMax) {
                     continue;
                 }
-                ids.add(message.id);
+                if (topicId == 0 || message.id != topicId && MessageObject.getTopicId(account, message, true) == topicId) {
+                    ids.add(message.id);
+                }
                 lowest = Math.min(lowest, message.id);
             }
-            if (onServer.size() >= PAGE_SIZE && !ids.isEmpty()) {
-                // The answer was cut off, so it says nothing about what is older than its last message.
+            if (!onServer.isEmpty() && (onServer.size() >= PAGE_SIZE || lowest < pageMin)) {
+                // The answer says nothing about what is older than its last message.
                 lowest = onServer.get(onServer.size() - 1).id;
             }
             if (state.to != 0 && lowest <= state.to && pageMax >= state.from) {
@@ -129,7 +158,7 @@ public final class HistoryRepair {
             }
             MessagesStorage storage = MessagesStorage.getInstance(account);
             storage.getStorageQueue().postRunnable(() -> {
-                int missing = countUnknownMissing(storage, dialogId, ids);
+                int missing = countUnknownMissing(storage, dialogId, topicId, ids);
                 if (missing == 0) {
                     return;
                 }
@@ -141,7 +170,7 @@ public final class HistoryRepair {
     }
 
     /** Messages the device has neither stored nor written down as not downloaded. */
-    private static int countUnknownMissing(MessagesStorage storage, long dialogId, HashSet<Integer> ids) {
+    private static int countUnknownMissing(MessagesStorage storage, long dialogId, long topicId, HashSet<Integer> ids) {
         SQLiteCursor cursor = null;
         try {
             SQLiteDatabase database = storage.getDatabase();
@@ -150,7 +179,8 @@ public final class HistoryRepair {
                 list.append(list.length() == 0 ? "" : ",").append(id);
             }
             HashSet<Integer> missing = new HashSet<>(ids);
-            cursor = database.queryFinalized("SELECT mid FROM messages_v2 WHERE uid = " + dialogId + " AND mid IN (" + list + ")");
+            String where = " WHERE uid = " + dialogId + (topicId != 0 ? " AND topic_id = " + topicId : "");
+            cursor = database.queryFinalized("SELECT mid FROM " + (topicId != 0 ? "messages_topics" : "messages_v2") + where + " AND mid IN (" + list + ")");
             while (cursor.next()) {
                 missing.remove(cursor.intValue(0));
             }
@@ -159,7 +189,7 @@ public final class HistoryRepair {
                 return 0;
             }
             SparseIntArray holes = new SparseIntArray();
-            cursor = database.queryFinalized("SELECT start, end FROM messages_holes WHERE uid = " + dialogId);
+            cursor = database.queryFinalized("SELECT start, end FROM " + (topicId != 0 ? "messages_holes_topics" : "messages_holes") + where);
             while (cursor.next()) {
                 holes.put(cursor.intValue(0), cursor.intValue(1));
             }

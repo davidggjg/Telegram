@@ -18,6 +18,20 @@ import java.util.stream.IntStream;
 
 public class AyuHistoryPaginationTest {
     @Test
+    public void pageKeepsTheMessageItStartsFromUnlessItWasCutShort() {
+        // 60 is saved as deleted, but the server still has it
+        AyuHistoryPagination.Page<Integer> page = load(AyuHistoryPagination.Direction.BACKWARD, 100, List.of(60));
+        assertFalse(page.contains(100));
+        assertTrue(page.keepsLoaded(100));
+        assertTrue(page.keepsLoaded(1));
+
+        page = load(AyuHistoryPagination.Direction.BACKWARD, 1000, ids(1, 900));
+        assertTrue(page.hasMoreOlder);
+        assertTrue(page.keepsLoaded(page.minId));
+        assertFalse(page.keepsLoaded(page.minId - 1));
+    }
+
+    @Test
     public void clearedHistoryLoadsAllThousandMessagesWithoutRepeatingPages() {
         List<Integer> deleted = ids(1, 1000);
         Set<Integer> seen = new HashSet<>();

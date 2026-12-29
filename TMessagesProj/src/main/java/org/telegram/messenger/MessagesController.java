@@ -10230,12 +10230,18 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
                     req.limit = count;
+                    if (load_type == LOAD_FORWARD) {
+                        req.limit = com.vortexgram.HistoryPages.newerLimit(max_id, count);
+                    }
                     req.offset_id = max_id;
                     req.offset_date = offset_date;
                     int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
                         if (response != null) {
                             TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                             removeDeletedMessagesFromArray(dialogId, res.messages);
+                            if (load_type == LOAD_FORWARD) {
+                                com.vortexgram.HistoryPages.trimNewer(res.messages, message -> message.id, max_id, count);
+                            }
                             if (res.messages.size() > count) {
                                 res.messages.remove(0);
                             }
@@ -10289,12 +10295,18 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
                 req.limit = count;
+                if (load_type == LOAD_FORWARD) {
+                    req.limit = com.vortexgram.HistoryPages.newerLimit(max_id, count);
+                }
                 req.offset_id = max_id;
                 req.hash = hash;
                 long time = System.currentTimeMillis();
                 int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
                     if (response != null) {
                         TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                        if (load_type == LOAD_FORWARD) {
+                            com.vortexgram.HistoryPages.trimNewer(res.messages, message -> message.id, max_id, count);
+                        }
                         if (res.messages.size() > count) {
                             res.messages.remove(0);
                         }
@@ -10415,6 +10427,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
                 req.limit = count;
+                if (load_type == LOAD_FORWARD) {
+                    req.limit = com.vortexgram.HistoryPages.newerLimit(max_id, count);
+                }
                 req.offset_id = max_id;
                 req.offset_date = offset_date;
 //                req.hash = hash;
@@ -10422,6 +10437,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (response != null) {
                         TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                         removeDeletedMessagesFromArray(dialogId, res.messages);
+                        if (load_type == LOAD_FORWARD) {
+                            com.vortexgram.HistoryPages.trimNewer(res.messages, message -> message.id, max_id, count);
+                        }
                         if (res.messages.size() > count) {
                             res.messages.remove(0);
                         }
@@ -10704,8 +10722,8 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         int size = messagesRes.messages.size();
-        if (isCache && mode == 0 && threadMessageId == 0 && needProcess) {
-            com.vortexgram.HistoryRepair.onDevicePage(currentAccount, dialogId, messagesRes.messages);
+        if (isCache && mode == 0 && (threadMessageId == 0 || isTopic) && needProcess) {
+            com.vortexgram.HistoryRepair.onDevicePage(currentAccount, dialogId, threadMessageId, messagesRes.messages);
         }
         if (!isCache) {
             Integer inboxValue = dialogs_read_inbox_max.get(dialogId);
@@ -11780,7 +11798,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                 for (int a = 0; a < allDialogs.size(); a++) {
                     TLRPC.Dialog oldDialog = allDialogs.get(a);
-                    if (!DialogObject.isEncryptedDialog(oldDialog.id)) {
+                    if (!DialogObject.isEncryptedDialog(oldDialog.id) && !com.vortexgram.LeftChats.isKept(currentAccount, oldDialog.id)) {
                         dialogs_dict.remove(oldDialog.id);
                         ArrayList<MessageObject> messages = dialogMessage.get(oldDialog.id);
                         dialogMessage.remove(oldDialog.id);

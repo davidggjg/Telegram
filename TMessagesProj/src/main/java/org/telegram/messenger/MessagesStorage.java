@@ -5620,7 +5620,10 @@ public class MessagesStorage extends BaseController {
                     long did = cursor.longValue(0);
                     int pinnedNum = cursor.intValue(1);
                     if (!DialogObject.isEncryptedDialog(did)) {
-                        dids.add(did);
+                        // The server will not send the history of a chat we are no longer in again.
+                        if (!com.vortexgram.LeftChats.isKept(currentAccount, did)) {
+                            dids.add(did);
+                        }
                         if (pinnedNum > 0) {
                             maxPinnedNum = Math.max(pinnedNum, maxPinnedNum);
                             oldPinnedDialogNums.put(did, pinnedNum);

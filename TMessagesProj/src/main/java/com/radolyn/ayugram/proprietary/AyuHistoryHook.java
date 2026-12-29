@@ -174,7 +174,7 @@ public abstract class AyuHistoryHook {
         ArrayList<Long> emojiToLoad = new ArrayList<>();
 
         if (!page.messages.isEmpty()) {
-            messagesRes.messages.removeIf(message -> !page.contains(message.id));
+            messagesRes.messages.removeIf(message -> !page.keepsLoaded(message.id));
             ArrayList<TLRPC.Message> injected = new ArrayList<>();
 
             for (DeletedMessageFull full : page.messages) {

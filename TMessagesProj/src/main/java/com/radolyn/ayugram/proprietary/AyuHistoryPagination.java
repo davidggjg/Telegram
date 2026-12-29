@@ -39,6 +39,18 @@ public final class AyuHistoryPagination {
             this.preserveLocalMessages = preserveLocalMessages;
         }
 
+        /**
+         * Whether a message the server or the device already returned stays. Only a page cut short because it holds too
+         * many deleted messages may drop any: a page that got smaller for another reason looks like the last one, and
+         * nothing older would be loaded.
+         */
+        public boolean keepsLoaded(int messageId) {
+            if (!preserveLocalMessages) {
+                return contains(messageId);
+            }
+            return messageId <= 0 || (!hasMoreOlder || messageId >= minId) && (!hasMoreNewer || messageId <= maxId);
+        }
+
         /** Regular messages and album completion must stay within this page boundary. */
         public boolean contains(int messageId) {
             return messageId == 0 || (preserveLocalMessages && messageId < 0) || minId <= messageId && messageId <= maxId;

@@ -5459,7 +5459,7 @@ public class ChatActivity extends BaseFragment implements
                 vortexAutoSaveItem = headerItem.lazilyAddSubItem(nkbtn_vortexAutoSave, R.drawable.msg_autodelete, getString(com.vortexgram.ChatWatcher.isAutoSave(currentAccount, dialog_id) ? R.string.VortexAutoSaveOff : R.string.VortexAutoSave));
                 headerItem.lazilyAddSubItem(nkbtn_vortexExport, R.drawable.msg_share, getString(R.string.VortexExport));
                 headerItem.lazilyAddSubItem(nkbtn_vortexStats, R.drawable.msg_stats, getString(R.string.VortexStats));
-                if (currentChat != null && threadMessageId == 0 && !com.vortexgram.LeftChats.isGone(currentChat)) {
+                if ((currentUser != null || currentChat != null && !com.vortexgram.LeftChats.isGone(currentChat)) && (threadMessageId == 0 || isTopic)) {
                     headerItem.lazilyAddSubItem(nkbtn_vortexReload, R.drawable.msg_retry, getString(R.string.VortexReload));
                 }
             }
@@ -24823,10 +24823,16 @@ public class ChatActivity extends BaseFragment implements
             createUnreadMessageAfterId = 0;
         }
 
+        // The server may return fewer messages than it was asked for without having run out of them. Only a page with
+        // nothing new in it is the last one.
+        final boolean shortPageIsNotTheEnd = newRowsCount > 0 && !isCache && !feed && chatMode == MODE_DEFAULT && loadIndex == 0
+                && (threadMessageId == 0 || isTopic) && mergeDialogId == 0 && currentEncryptedChat == null;
+
         final boolean waitForMoreMessages = isCache && load_type != 1 && messages.isEmpty() && !endReached[0] && mergeDialogId == 0 && currentEncryptedChat == null && !chatAdapter.isFiltered;
         if (load_type == 1) {
             if (!chatWasReset && messArr.size() != count && (!isCache || currentEncryptedChat != null || forwardEndReached[loadIndex])
-                    && (ayuHistoryPage == null || !ayuHistoryPage.hasMoreNewer)) {
+                    && (ayuHistoryPage == null || !ayuHistoryPage.hasMoreNewer)
+                    && (!shortPageIsNotTheEnd || forwardEndReached[loadIndex])) {
                 forwardEndReached[loadIndex] = true;
                 if (loadIndex != 1) {
                     first_unread_id = 0;
@@ -24884,7 +24890,7 @@ public class ChatActivity extends BaseFragment implements
                     if (load_type != 2) {
                         cacheEndReached[loadIndex] = true;
                     }
-                } else if (load_type != 2 || messArr.size() == 0 && messages.isEmpty()) {
+                } else if (load_type != 2 && !shortPageIsNotTheEnd || messArr.size() == 0 && messages.isEmpty()) {
                     endReached[loadIndex] = true;
                 }
             }
@@ -28205,7 +28211,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         else if (id == com.vortexgram.HistoryRepair.HISTORY_REOPENED) {
-            if ((Long) args[0] == dialog_id && chatMode == MODE_DEFAULT && threadMessageId == 0) {
+            if ((Long) args[0] == dialog_id && chatMode == MODE_DEFAULT && (threadMessageId == 0 || isTopic)) {
                 if (chatLayoutManager != null && forwardEndReached[0] && chatLayoutManager.findFirstVisibleItemPosition() <= 1) {
                     vortexReloadMessages();
                 } else {
@@ -30137,7 +30143,7 @@ public class ChatActivity extends BaseFragment implements
 
     /** Loads the open chat from the start, the way switching a topic does. */
     private void vortexReloadMessages() {
-        if (chatMode != MODE_DEFAULT || threadMessageId != 0 || isFeedSearch() || getParentActivity() == null) {
+        if (chatMode != MODE_DEFAULT || threadMessageId != 0 && !isTopic || isFeedSearch() || getParentActivity() == null) {
             return;
         }
         getConnectionsManager().cancelRequestsForGuid(classGuid);
