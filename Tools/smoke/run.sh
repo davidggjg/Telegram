@@ -146,7 +146,7 @@ print(max([int(n) for n in re.findall(r'(?:text|content-desc)="(\d+)(?: [^"]*)?"
 P
 }
 adb shell am force-stop $PKG; launch; pause 15; link "tg://openmessage?chat_id=1500000001"; pause 6; shot select-open
-if hold_text "kept message 5[0-9]"; then
+if hold_text "kept message (1[6-9]|5[0-9])"; then
   pause 2; shot select-one
   for i in 1 2 3; do drag 35 75 400; pause 1; done
   shot select-scrolled; hold_text "kept message [0-9]+"; pause 3; shot select-range
