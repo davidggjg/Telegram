@@ -250,6 +250,12 @@ object NaConfig {
             ConfigItem.configTypeString,
             ""
         )
+    val vortexBirthDate =
+        addConfig(
+            "VortexBirthDate",
+            ConfigItem.configTypeBool,
+            true
+        )
     /** 0 off, 1 private chats, 2 groups too, 3 channels too */
     val vortexFetchAhead =
         addConfig(

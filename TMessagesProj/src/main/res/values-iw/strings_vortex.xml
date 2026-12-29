@@ -1191,4 +1191,13 @@
     <string name="VortexSelecting">בוחר הודעות: %1$d</string>
     <string name="VortexSelectedPart">לא היה אפשר לבחור הכול. נבחרו: %1$d</string>
     <string name="VortexForwardMany">להעביר %1$d הודעות? הן נשלחות במנות, והאפליקציה צריכה להישאר פתוחה עד שהכול נשלח.</string>
+    <string name="VortexBirthDate">תאריך רישום בכל פרופיל</string>
+    <string name="VortexRegistered">תאריך רישום</string>
+    <string name="VortexRegisteredAbout">בערך %1$s</string>
+    <string name="VortexRegisteredBefore">%1$s או קודם</string>
+    <string name="VortexRegisteredAfter">אחרי %1$s</string>
+    <string name="VortexCreated">תאריך יצירה</string>
+    <string name="VortexUpgraded">תאריך שדרוג לקבוצת-על</string>
+    <string name="VortexJoined">תאריך ההצטרפות שלך</string>
+    <string name="VortexCreatedJoined">%1$s, הצטרפת ב-%2$s</string>
 </resources>

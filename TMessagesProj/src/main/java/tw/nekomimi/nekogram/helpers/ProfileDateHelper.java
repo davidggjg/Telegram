@@ -69,7 +69,41 @@ public class ProfileDateHelper {
         if (userId <= 1000000) {
             return getUserTime("=", 1380326400000L);
         }
-        return getUserTime(">", 1711889200000L);
+        return getUserTime(">", profileDateDataList.get(profileDateDataList.size() - 1).getDate() * 1000L);
+    }
+
+    public static class Estimate {
+        /** In seconds. */
+        public final long date;
+        /** -1 the account is older than that, 1 newer, 0 about then. */
+        public final int position;
+
+        private Estimate(long date, int position) {
+            this.date = date;
+            this.position = position;
+        }
+    }
+
+    public static Estimate estimate(long userId) {
+        if (profileDateDataList.isEmpty()) {
+            loadData();
+        }
+        if (profileDateDataList.isEmpty()) {
+            return null;
+        }
+        ProfileDateData previous = profileDateDataList.get(0);
+        if (userId <= previous.getId()) {
+            return new Estimate(previous.getDate(), -1);
+        }
+        for (int i = 1; i < profileDateDataList.size(); i++) {
+            ProfileDateData next = profileDateDataList.get(i);
+            if (userId <= next.getId()) {
+                double part = (double) (userId - previous.getId()) / Math.max(1, next.getId() - previous.getId());
+                return new Estimate(previous.getDate() + Math.round(part * (next.getDate() - previous.getDate())), 0);
+            }
+            previous = next;
+        }
+        return new Estimate(previous.getDate(), 1);
     }
 
     public static class ProfileDateData {

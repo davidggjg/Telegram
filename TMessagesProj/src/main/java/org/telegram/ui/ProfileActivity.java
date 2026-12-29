@@ -759,6 +759,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int channelInfoRow;
     private int usernameRow;
     private int idDcRow;
+    private int regDateRow;
     private int restrictionReasonRow;
     private int notificationsDividerRow;
     private int notificationsRow;
@@ -8476,6 +8477,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             o.show();
             return true;
+        } else if (position == regDateRow) {
+            final com.vortexgram.BirthDates.Entry birth = vortexBirthDate();
+            if (birth != null) {
+                AlertUtil.copyAndAlert(birth.date, this);
+            }
+            return true;
         } else if (position == idDcRow) {
             showIdDcBottomSheet();
             return true;
@@ -10373,6 +10380,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             final long uid = (Long) args[0];
             if (uid == userId) {
                 userInfo = (TLRPC.UserFull) args[1];
+                if (listAdapter != null && regDateRow != -1) {
+                    listAdapter.notifyItemChanged(regDateRow);
+                }
                 if (ratingView != null) {
                     ratingView.set(userInfo.stars_rating);
                 }
@@ -11950,6 +11960,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         birthdayRow = -1;
         setUsernameRow = -1;
         idDcRow = -1;
+        regDateRow = -1;
         bioRow = -1;
         channelRow = -1;
         channelDividerRow = -1;
@@ -12135,6 +12146,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (NaConfig.INSTANCE.getIdDcType().Int() != 0) {
                     idDcRow = rowCount++;
                 }
+                if (vortexBirthDate() != null) {
+                    regDateRow = rowCount++;
+                }
                 bioRow = rowCount++;
 
                 settingsSectionRow = rowCount++;
@@ -12249,6 +12263,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 if (NaConfig.INSTANCE.getIdDcType().Int() != 0) {
                     idDcRow = rowCount++;
+                }
+                if (vortexBirthDate() != null) {
+                    regDateRow = rowCount++;
                 }
                 if (userInfo != null) {
                     if (userInfo.birthday != null) {
@@ -12442,6 +12459,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             if (NaConfig.INSTANCE.getIdDcType().Int() != 0) {
                 idDcRow = rowCount++;
+            }
+            if (vortexBirthDate() != null) {
+                regDateRow = rowCount++;
+            }
+            if (NaConfig.INSTANCE.getVortexBirthDate().Bool()) {
+                com.vortexgram.BirthDates.loadChat(currentAccount, currentChat, () -> {
+                    if (!isFinishing() && listAdapter != null) {
+                        updateListAnimated(false);
+                        if (regDateRow != -1) {
+                            listAdapter.notifyItemChanged(regDateRow);
+                        }
+                    }
+                });
             }
             if (actionsView == null) {
                 if (infoHeaderRow != -1) {
@@ -15110,16 +15140,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             value = "";
                             usernames = new ArrayList<>();
                         }
-                        detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), idDcRow != -1 || (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0));
+                        detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), idDcRow != -1 || regDateRow != -1 || (infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0));
                     } else if (position == idDcRow) {
                         long id = getId(true);
                         int dc = getDc();
                         boolean isUserSelf = userId == UserConfig.getInstance(currentAccount).getClientUserId();
-                        detailCell.setTextAndValue(id + "", dc != 0 ? String.format(Locale.US, "DC%d %s, %s", dc, getDCName(dc), getDCLocation(dc)) : "DC " + getString(R.string.NumberUnknown), isUserSelf);
-                        if (userId != 0 && !isBot) {
+                        detailCell.setTextAndValue(id + "", dc != 0 ? String.format(Locale.US, "DC%d %s, %s", dc, getDCName(dc), getDCLocation(dc)) : "DC " + getString(R.string.NumberUnknown), isUserSelf || regDateRow != -1);
+                        if (regDateRow != -1) {
+                            // It has a row of its own.
+                        } else if (userId != 0 && !isBot) {
                             containsCalendar = true;
                         } else if (chatId != 0 && currentChat != null && currentChat.date != 0) {
                             containsCalendar = true;
+                        }
+                    } else if (position == regDateRow) {
+                        final com.vortexgram.BirthDates.Entry birth = vortexBirthDate();
+                        if (birth != null) {
+                            detailCell.setTextAndValue(birth.date, birth.label, userId == getUserConfig().getClientUserId());
                         }
                     } else if (position == restrictionReasonRow) {
                         ArrayList<TLRPC.RestrictionReason> reasons = new ArrayList<>();
@@ -15905,7 +15942,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         position == clearLogsRow || position == switchBackendRow || position == setAvatarRow ||
                         position == addToGroupButtonRow || position == premiumRow || position == premiumGiftingRow ||
                         position == businessRow || position == liteModeRow || position == birthdayRow || position == channelRow ||
-                        position == starsRow || position == tonRow || position == linkedCommunityRow || position == idDcRow || position == nekoRow;
+                        position == starsRow || position == tonRow || position == linkedCommunityRow || position == idDcRow || position == regDateRow || position == nekoRow;
             }
             if (holder.itemView instanceof UserCell) {
                 UserCell userCell = (UserCell) holder.itemView;
@@ -15936,7 +15973,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                     position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                 return VIEW_TYPE_HEADER;
-            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == restrictionReasonRow || position == idDcRow) {
+            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == restrictionReasonRow || position == idDcRow || position == regDateRow) {
                 return VIEW_TYPE_TEXT_DETAIL;
             } else if (position == usernameRow || position == setUsernameRow) {
                 return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
@@ -17369,6 +17406,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, numberRow, sparseIntArray);
             put(++pointer, setUsernameRow, sparseIntArray);
             put(++pointer, idDcRow, sparseIntArray);
+            put(++pointer, regDateRow, sparseIntArray);
             put(++pointer, bioRow, sparseIntArray);
             put(++pointer, phoneSuggestionRow, sparseIntArray);
             put(++pointer, phoneSuggestionSectionRow, sparseIntArray);
@@ -18668,6 +18706,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onParentScrollToTop() {
         listView.smoothScrollToPosition(0);
+    }
+
+    private com.vortexgram.BirthDates.Entry vortexBirthDate() {
+        if (!NaConfig.INSTANCE.getVortexBirthDate().Bool()) {
+            return null;
+        }
+        return userId != 0 ? com.vortexgram.BirthDates.ofUser(currentAccount, userId, userInfo) : com.vortexgram.BirthDates.ofChat(currentChat);
     }
 
     private long getId(boolean styled) {

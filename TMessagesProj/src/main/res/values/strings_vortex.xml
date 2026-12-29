@@ -102,4 +102,13 @@
     <string name="VortexSelecting">Selecting messages: %1$d</string>
     <string name="VortexSelectedPart">Not everything could be selected. Selected: %1$d</string>
     <string name="VortexForwardMany">Forward %1$d messages? They are sent in batches, and the app has to stay open until all are sent.</string>
+    <string name="VortexBirthDate">Registration date in every profile</string>
+    <string name="VortexRegistered">Registration date</string>
+    <string name="VortexRegisteredAbout">About %1$s</string>
+    <string name="VortexRegisteredBefore">%1$s or earlier</string>
+    <string name="VortexRegisteredAfter">After %1$s</string>
+    <string name="VortexCreated">Creation date</string>
+    <string name="VortexUpgraded">Became a supergroup</string>
+    <string name="VortexJoined">The date you joined</string>
+    <string name="VortexCreatedJoined">%1$s, you joined on %2$s</string>
 </resources>

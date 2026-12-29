@@ -76,6 +76,7 @@ public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
     private final AbstractConfigCell saveEditsRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getEnableSaveEditsHistory(), null, getString(R.string.VortexSaveEdits)));
     private final AbstractConfigCell deletedAllRow = cellGroup.appendCell(new ConfigCellCustom("VortexDeletedAll", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
     private final AbstractConfigCell wordsRow = cellGroup.appendCell(new ConfigCellCustom("VortexWords", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
+    private final AbstractConfigCell birthDateRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getVortexBirthDate()));
     private final AbstractConfigCell dividerChats = cellGroup.appendCell(new ConfigCellDivider());
 
     private final AbstractConfigCell headerTransfers = cellGroup.appendCell(new ConfigCellHeader(getString(R.string.VortexHeaderTransfers)));
