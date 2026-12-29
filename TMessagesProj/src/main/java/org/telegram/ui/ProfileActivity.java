@@ -15156,7 +15156,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     } else if (position == regDateRow) {
                         final com.vortexgram.BirthDates.Entry birth = vortexBirthDate();
                         if (birth != null) {
-                            detailCell.setTextAndValue(birth.date, birth.label, userId == getUserConfig().getClientUserId());
+                            detailCell.setTextAndValue(birth.date, birth.label, position + 1 == bioRow || position + 1 == birthdayRow || position + 1 == bizHoursRow
+                                    || position + 1 == bizLocationRow || position + 1 == noteRow || position + 1 == notificationsRow);
                         }
                     } else if (position == restrictionReasonRow) {
                         ArrayList<TLRPC.RestrictionReason> reasons = new ArrayList<>();
