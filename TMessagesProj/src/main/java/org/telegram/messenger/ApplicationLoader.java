@@ -584,7 +584,14 @@ public class ApplicationLoader extends Application {
                 try {
                     Log.d("TFOSS", "Starting push service...");
                     if (NaConfig.INSTANCE.getPushServiceTypeInAppDialog().Bool()) {
-                        applicationContext.startForegroundService(new Intent(applicationContext, NotificationsService.class));
+                        // VortexGram: with startForegroundService Android kills the app if the service is not up within a few
+                        // seconds, which a busy start can miss. That is only needed while the app is in the background.
+                        final Intent service = new Intent(applicationContext, NotificationsService.class);
+                        try {
+                            applicationContext.startService(service);
+                        } catch (IllegalStateException e) {
+                            applicationContext.startForegroundService(service);
+                        }
                     } else {
                         applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
                     }

@@ -72,7 +72,9 @@ public class TransferService extends Service {
         }
         try {
             started = true;
-            ApplicationLoader.applicationContext.startForegroundService(
+            // Not startForegroundService: Android kills the app if a service started that way does not come to the
+            // foreground in time, and it refuses that once the six hours a day are used up.
+            ApplicationLoader.applicationContext.startService(
                     new Intent(ApplicationLoader.applicationContext, TransferService.class));
         } catch (Throwable e) {
             // Refused when the app is already in the background. The transfer goes on for as long as Android lets it.

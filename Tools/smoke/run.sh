@@ -28,7 +28,11 @@ shot() {
   N=$((N + 1))
   local name; name=$(printf '%02d-%s' $N "$1")
   adb exec-out screencap -p > "$OUT/$name.png"
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/$name.xml" > /dev/null 2>&1
+  # It gives up while something moves on the screen, and then the file is still the one of the screen before.
+  adb shell "echo '<hierarchy/>' > /sdcard/ui.xml"
+  local try; for try in 1 2 3 4; do adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -q "dumped to" && break; pause 1; done
+  adb pull /sdcard/ui.xml "$OUT/$name.xml" > /dev/null 2>&1
+  grep -q "<node" "$OUT/$name.xml" || note "CHECK: $name could not be read"
   if ! adb shell pidof $PKG > /dev/null; then note "NOT RUNNING at $name"; FAILED=1; fi
 }
 
