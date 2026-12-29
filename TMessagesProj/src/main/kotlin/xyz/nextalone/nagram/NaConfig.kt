@@ -237,6 +237,32 @@ object NaConfig {
             ConfigItem.configTypeInt,
             30
         )
+    /** Bits of BulkDownloader.TYPE_* */
+    val vortexSaveTypes =
+        addConfig(
+            "VortexSaveTypes",
+            ConfigItem.configTypeInt,
+            31
+        )
+    val vortexWords =
+        addConfig(
+            "VortexWords",
+            ConfigItem.configTypeString,
+            ""
+        )
+    /** 0 off, 1 private chats, 2 groups too, 3 channels too */
+    val vortexFetchAhead =
+        addConfig(
+            "VortexFetchAhead",
+            ConfigItem.configTypeInt,
+            2
+        )
+    val vortexSaveWifiOnly =
+        addConfig(
+            "VortexSaveWifiOnly",
+            ConfigItem.configTypeBool,
+            false
+        )
     val customTitle =
         addConfig(
             "CustomTitle",
@@ -1012,13 +1038,13 @@ object NaConfig {
         addConfig(
             "SaveMediaOnCellularDataLimit",
             ConfigItem.configTypeLong,
-            16L * 1024L * 1024L
+            48L * 1024L * 1024L
         )
     val saveMediaOnWiFiLimit =
         addConfig(
             "SaveMediaOnWiFiLimit",
             ConfigItem.configTypeLong,
-            64L * 1024L * 1024L
+            512L * 1024L * 1024L
         )
     val attachmentFolderSizeLimitPreset =
         addConfig(

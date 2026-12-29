@@ -7796,6 +7796,14 @@ public class MessagesController extends BaseController implements NotificationCe
             return;
         }
 
+        // VortexGram: the server takes a hundred at a time.
+        if (taskId == 0 && taskRequest == null && randoms == null && messages.size() > 100) {
+            for (int start = 0; start < messages.size(); start += 100) {
+                deleteMessages(new ArrayList<>(messages.subList(start, Math.min(start + 100, messages.size()))), randoms, encryptedChat, dialogId, forAll, mode, cacheOnly, taskId, taskRequest, topicId, movedToScheduled, movedToScheduledMessageId);
+            }
+            return;
+        }
+
         // --- AyuGram hook
         int ayuDeletedMessagesCount = 0;
         if (!scheduled && !quickReplies && NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool() && messages != null && !messages.isEmpty()) {
@@ -10157,6 +10165,7 @@ public class MessagesController extends BaseController implements NotificationCe
             loaderLogger = new Timer("MessageLoaderLogger dialogId=" + dialogId + " index=" + loadIndex + " count=" + count);
         }
         if ((threadMessageId == 0 || isTopic || mode == ChatActivity.MODE_SUGGESTIONS || mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_QUICK_REPLIES || mode == ChatActivity.MODE_WELCOME_MESSAGES) && mode != ChatActivity.MODE_PINNED && (fromCache || DialogObject.isEncryptedDialog(dialogId))) {
+            com.vortexgram.LeftChats.onBeforeRead(currentAccount, dialogId);
             getMessagesStorage().getMessages(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, minDate, classGuid, load_type, mode, threadMessageId, loadIndex, processMessages, isTopic, loaderLogger);
         } else {
             final TLRPC.Chat chat = dialogId < 0 ? getChat(-dialogId): null;
@@ -10695,6 +10704,9 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         int size = messagesRes.messages.size();
+        if (isCache && mode == 0 && threadMessageId == 0 && needProcess) {
+            com.vortexgram.HistoryRepair.onDevicePage(currentAccount, dialogId, messagesRes.messages);
+        }
         if (!isCache) {
             Integer inboxValue = dialogs_read_inbox_max.get(dialogId);
             if (inboxValue == null) {
@@ -21164,6 +21176,9 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         getNotificationCenter().postNotificationName(NotificationCenter.didReceiveNewMessages, dialogId, messages, scheduled, mode);
+        if (mode == ChatActivity.MODE_DEFAULT) {
+            com.vortexgram.ChatWatcher.onNewMessages(currentAccount, dialogId, messages);
+        }
 
         if (lastMessage == null || scheduled) {
             return false;

@@ -748,7 +748,7 @@ public class FileLoader extends BaseController {
     /** VortexGram: adds the running downloads and uploads; thumbnails and avatars only when {@code all}. */
     public void countTransfers(int[] result, boolean all) {
         for (FileLoadOperation operation : loadOperationPaths.values()) {
-            if (!operation.isPreloadVideoOperation() && (all || operation.totalBytesCount >= 512 * 1024)) {
+            if (!operation.isPreloadVideoOperation() && !com.vortexgram.BulkDownloader.isQuiet(operation.getFileName()) && (all || operation.totalBytesCount >= 512 * 1024)) {
                 result[0]++;
             }
         }

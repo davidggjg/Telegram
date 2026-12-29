@@ -10,7 +10,6 @@ import android.content.SharedPreferences;
 
 import com.radolyn.ayugram.messages.AyuMessagesController;
 
-import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -252,12 +251,33 @@ public final class LeftChats {
         }
         instance.unreachable.remove(dialogId);
         if (instance.opened.remove(dialogId)) {
-            instance.closeGaps(dialogId);
+            HistoryRepair.reopen(account, dialogId, null);
         }
         instance.save();
         long userId = instance.loadedUserId;
         Utilities.globalQueue.postRunnable(() -> AyuMessagesController.getInstance().deleteDialogRecord(account, userId, dialogId));
         return true;
+    }
+
+    /**
+     * Before a chat is read from the device. One you are a member of again, however you got back in, still has its
+     * gaps dropped from the time it was closed to you, and would never ask the server for what is missing.
+     */
+    public static void onBeforeRead(int account, long dialogId) {
+        if (dialogId >= 0) {
+            return;
+        }
+        LeftChats instance = of(account);
+        if (!instance.opened.contains(dialogId)) {
+            return;
+        }
+        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        if (chat == null || chat.min || isGone(chat) || !instance.opened.remove(dialogId)) {
+            return;
+        }
+        instance.unreachable.remove(dialogId);
+        instance.save();
+        HistoryRepair.reopen(account, dialogId, null);
     }
 
     public static boolean isUnreachable(int account, long dialogId) {
@@ -328,36 +348,6 @@ public final class LeftChats {
                 save();
             } catch (Exception e) {
                 FileLog.e(e);
-            }
-        });
-    }
-
-    /** Marks the whole history as not downloaded again, so that the server fills in what was missed. */
-    private void closeGaps(long dialogId) {
-        MessagesStorage storage = MessagesStorage.getInstance(account);
-        storage.getStorageQueue().postRunnable(() -> {
-            SQLiteCursor cursor = null;
-            try {
-                SQLiteDatabase database = storage.getDatabase();
-                cursor = database.queryFinalized("SELECT max(mid) FROM messages_v2 WHERE uid = " + dialogId);
-                int last = cursor.next() ? cursor.intValue(0) : 0;
-                cursor.dispose();
-                cursor = null;
-                if (last <= 0) {
-                    return;
-                }
-                database.executeFast("DELETE FROM messages_holes WHERE uid = " + dialogId).stepThis().dispose();
-                database.executeFast("DELETE FROM media_holes_v2 WHERE uid = " + dialogId).stepThis().dispose();
-                database.executeFast("REPLACE INTO messages_holes VALUES(" + dialogId + ", 0, " + last + ")").stepThis().dispose();
-                for (int type = 0; type < MediaDataController.MEDIA_TYPES_COUNT; type++) {
-                    database.executeFast("REPLACE INTO media_holes_v2 VALUES(" + dialogId + ", " + type + ", 0, " + last + ")").stepThis().dispose();
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            } finally {
-                if (cursor != null) {
-                    cursor.dispose();
-                }
             }
         });
     }

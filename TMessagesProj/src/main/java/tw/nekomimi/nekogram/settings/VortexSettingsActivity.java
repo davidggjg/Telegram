@@ -10,24 +10,36 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Process;
 import android.view.View;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.vortexgram.BulkDownloader;
+import com.vortexgram.ChatWatcher;
+import com.vortexgram.DeletedMessagesActivity;
 import com.vortexgram.CrashLogger;
 import com.vortexgram.TransferService;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.NotificationsService;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 
 import java.io.File;
@@ -49,6 +61,8 @@ import xyz.nextalone.nagram.NaConfig;
 public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
 
     private static final int[] BATCH_SIZES = {0, 10, 20, 30, 50, 75, 100};
+    private static final int[] FETCH_AHEAD = {0, 1, 2, 3};
+    private static final int[] FETCH_AHEAD_NAMES = {R.string.VortexFetchAheadOff, R.string.VortexFetchAheadPrivate, R.string.VortexFetchAheadGroups, R.string.VortexFetchAheadAll};
     private static final int[] BATCH_DELAYS = {3, 5, 10, 15, 30, 60, 120};
 
     private ListAdapter listAdapter;
@@ -58,13 +72,18 @@ public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
     private final AbstractConfigCell headerChats = cellGroup.appendCell(new ConfigCellHeader(getString(R.string.VortexHeaderChats)));
     private final AbstractConfigCell keepLeftChatsRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getVortexKeepLeftChats(), getString(R.string.VortexKeepLeftChatsInfo)));
     private final AbstractConfigCell saveDeletedRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getEnableSaveDeletedMessages(), null, getString(R.string.VortexSaveDeleted)));
+    private final AbstractConfigCell fetchAheadRow = cellGroup.appendCell(new ConfigCellCustom("VortexFetchAhead", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
     private final AbstractConfigCell saveEditsRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getEnableSaveEditsHistory(), null, getString(R.string.VortexSaveEdits)));
+    private final AbstractConfigCell deletedAllRow = cellGroup.appendCell(new ConfigCellCustom("VortexDeletedAll", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
+    private final AbstractConfigCell wordsRow = cellGroup.appendCell(new ConfigCellCustom("VortexWords", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
     private final AbstractConfigCell dividerChats = cellGroup.appendCell(new ConfigCellDivider());
 
     private final AbstractConfigCell headerTransfers = cellGroup.appendCell(new ConfigCellHeader(getString(R.string.VortexHeaderTransfers)));
     private final AbstractConfigCell backgroundTransfersRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getVortexBackgroundTransfers(), getString(R.string.VortexBackgroundTransfersInfo)));
     private final AbstractConfigCell downloadBoostRow = cellGroup.appendCell(new ConfigCellTextCheck(NekoConfig.enhancedFileLoader, null, getString(R.string.VortexDownloadBoost)));
     private final AbstractConfigCell uploadBoostRow = cellGroup.appendCell(new ConfigCellTextCheck(NekoConfig.uploadBoost, null, getString(R.string.VortexUploadBoost)));
+    private final AbstractConfigCell saveTypesRow = cellGroup.appendCell(new ConfigCellCustom("VortexSaveTypes", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
+    private final AbstractConfigCell saveWifiOnlyRow = cellGroup.appendCell(new ConfigCellTextCheck(NaConfig.INSTANCE.getVortexSaveWifiOnly()));
     private final AbstractConfigCell stopSavingRow = cellGroup.appendCell(new ConfigCellCustom("VortexStopSaving", CellGroup.ITEM_TYPE_TEXT_SETTINGS_CELL, true));
     private final AbstractConfigCell dividerTransfers = cellGroup.appendCell(new ConfigCellDivider());
 
@@ -132,6 +151,14 @@ public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
             choose(position, R.string.VortexForwardBatchSize, NaConfig.INSTANCE.getVortexForwardBatchSize(), BATCH_SIZES);
         } else if (row == batchDelayRow) {
             choose(position, R.string.VortexForwardBatchDelay, NaConfig.INSTANCE.getVortexForwardBatchDelay(), BATCH_DELAYS);
+        } else if (row == saveTypesRow) {
+            chooseTypes(position);
+        } else if (row == fetchAheadRow) {
+            choose(position, R.string.VortexFetchAhead, NaConfig.INSTANCE.getVortexFetchAhead(), FETCH_AHEAD);
+        } else if (row == deletedAllRow) {
+            presentFragment(new DeletedMessagesActivity());
+        } else if (row == wordsRow) {
+            editWords(position);
         } else if (row == stopSavingRow) {
             BulkDownloader.stopAll();
             BulletinFactory.of(this).createSimpleBulletin(R.raw.ic_delete, getString(R.string.VortexSaveChatStopped)).show();
@@ -157,7 +184,86 @@ public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
         });
     }
 
+    private static final int[] SAVE_TYPES = {BulkDownloader.TYPE_PHOTO, BulkDownloader.TYPE_VIDEO, BulkDownloader.TYPE_VOICE, BulkDownloader.TYPE_MUSIC, BulkDownloader.TYPE_FILE};
+    private static final int[] SAVE_TYPE_NAMES = {R.string.VortexSavePhotos, R.string.VortexSaveVideos, R.string.VortexSaveVoices, R.string.VortexSaveMusic, R.string.VortexSaveFiles};
+
+    private void chooseTypes(int position) {
+        ConfigItem config = NaConfig.INSTANCE.getVortexSaveTypes();
+        int[] types = {config.Int()};
+        LinearLayout list = new LinearLayout(getParentActivity());
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < SAVE_TYPES.length; i++) {
+            int type = SAVE_TYPES[i];
+            CheckBoxCell cell = new CheckBoxCell(getParentActivity(), CheckBoxCell.TYPE_CHECK_BOX_DEFAULT, getResourceProvider());
+            cell.setBackground(Theme.getSelectorDrawable(false));
+            cell.setText(getString(SAVE_TYPE_NAMES[i]), "", (types[0] & type) != 0, false);
+            cell.setOnClickListener(v -> {
+                if (types[0] == type) {
+                    return; // at least one has to stay
+                }
+                types[0] ^= type;
+                cell.setChecked((types[0] & type) != 0, true);
+            });
+            list.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle(getString(R.string.VortexSaveTypes));
+        builder.setView(list);
+        builder.setPositiveButton(getString(R.string.OK), (dialog, which) -> {
+            config.setConfigInt(types[0]);
+            listAdapter.notifyItemChanged(position);
+        });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void editWords(int position) {
+        ConfigItem config = NaConfig.INSTANCE.getVortexWords();
+        EditTextBoldCursor field = new EditTextBoldCursor(getParentActivity());
+        field.setText(config.String());
+        field.setHint(getString(R.string.VortexWordsHint));
+        field.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText, getResourceProvider()));
+        field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        field.setMaxLines(6);
+        field.setBackground(Theme.createEditTextDrawable(getParentActivity(), true));
+        field.setSelection(field.length());
+        FrameLayout container = new FrameLayout(getParentActivity());
+        container.addView(field, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 24, 0, 24, 8));
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle(getString(R.string.VortexWords));
+        builder.setMessage(getString(R.string.VortexWordsInfo));
+        builder.setView(container);
+        builder.setPositiveButton(getString(R.string.Save), (dialog, which) -> {
+            config.setConfigString(field.getText().toString().trim());
+            listAdapter.notifyItemChanged(position);
+        });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> AndroidUtilities.runOnUIThread(() -> {
+            field.requestFocus();
+            AndroidUtilities.showKeyboard(field);
+        }));
+        showDialog(dialog);
+    }
+
+    private static String typesName(int types) {
+        StringBuilder names = new StringBuilder();
+        int count = 0;
+        for (int i = 0; i < SAVE_TYPES.length; i++) {
+            if ((types & SAVE_TYPES[i]) != 0) {
+                names.append(names.length() == 0 ? "" : ", ").append(getString(SAVE_TYPE_NAMES[i]));
+                count++;
+            }
+        }
+        return count == SAVE_TYPES.length ? getString(R.string.VortexSaveTypesAll) : names.toString();
+    }
+
     private static String valueName(ConfigItem config, int value) {
+        if (config == NaConfig.INSTANCE.getVortexFetchAhead()) {
+            return getString(FETCH_AHEAD_NAMES[Math.max(0, Math.min(value, FETCH_AHEAD_NAMES.length - 1))]);
+        }
         if (config == NaConfig.INSTANCE.getVortexForwardBatchSize()) {
             return value == 0 ? getString(R.string.VortexForwardBatchOff) : formatString(R.string.VortexForwardBatchMessages, value);
         }
@@ -229,6 +335,16 @@ public class VortexSettingsActivity extends BaseNekoXSettingsActivity {
             } else if (row == batchDelayRow) {
                 ConfigItem config = NaConfig.INSTANCE.getVortexForwardBatchDelay();
                 cell.setTextAndValue(getString(R.string.VortexForwardBatchDelay), valueName(config, config.Int()), false);
+            } else if (row == fetchAheadRow) {
+                ConfigItem config = NaConfig.INSTANCE.getVortexFetchAhead();
+                cell.setTextAndValue(getString(R.string.VortexFetchAhead), valueName(config, config.Int()), true);
+            } else if (row == deletedAllRow) {
+                cell.setText(getString(R.string.VortexDeletedAll), true);
+            } else if (row == wordsRow) {
+                int count = ChatWatcher.getWordsCount();
+                cell.setTextAndValue(getString(R.string.VortexWords), count == 0 ? getString(R.string.VortexWordsNone) : String.valueOf(count), false);
+            } else if (row == saveTypesRow) {
+                cell.setTextAndValue(getString(R.string.VortexSaveTypes), typesName(NaConfig.INSTANCE.getVortexSaveTypes().Int()), true);
             } else if (row == stopSavingRow) {
                 cell.setText(getString(R.string.VortexStopSaving), false);
             } else if (row == crashLogRow) {

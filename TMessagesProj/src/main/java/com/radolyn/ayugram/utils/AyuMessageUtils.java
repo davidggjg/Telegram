@@ -16,6 +16,7 @@ import com.radolyn.ayugram.messages.AyuMessagesController;
 import com.radolyn.ayugram.messages.AyuSavePreferences;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
@@ -989,6 +990,11 @@ public abstract class AyuMessageUtils {
     }
 
     public static void mapMedia(AyuSavePreferences prefs, AyuMessageBase out, boolean copyFileToAttachments) {
+        mapMedia(prefs, out, copyFileToAttachments, true);
+    }
+
+    /** @param download wait for a file that is not on the device; it may take minutes */
+    public static void mapMedia(AyuSavePreferences prefs, AyuMessageBase out, boolean copyFileToAttachments, boolean download) {
         File processedAttachment;
         TLRPC.Message message = prefs.getMessage();
         if (shouldSaveMedia(prefs)) {
@@ -1046,7 +1052,7 @@ public abstract class AyuMessageUtils {
                 File finalFile = new File("/");
                 try {
                     if (copyFileToAttachments) {
-                        finalFile = processAttachment(prefs);
+                        finalFile = processAttachment(prefs, download);
                         TLRPC.MessageMedia m = MessageObject.getMedia(prefs.getMessage());
                         if (m != null && MessageObject.isVideoDocument(m.document)) {
                             Iterator<TLRPC.PhotoSize> it = m.document.thumbs.iterator();
@@ -1119,7 +1125,74 @@ public abstract class AyuMessageUtils {
         return processAttachment(pathToAttach, new File(AyuMessagesController.attachmentsPath, AyuUtils.getFilename(object, pathToAttach)));
     }
 
-    private static File processAttachment(AyuSavePreferences prefs) {
+    /**
+     * VortexGram: fetches the file of a message that was stored without it. The server keeps files for a while after
+     * the message is gone, so this mostly works, but it takes time. What is never found comes back in a smaller size.
+     *
+     * @return null if there is nothing to be had
+     */
+    public static File fetchDeletedMedia(AyuSavePreferences prefs) {
+        TLRPC.Message message = prefs.getMessage();
+        MessageObject object = new MessageObject(prefs.getAccountId(), message, false, true);
+        if (!isMediaDownloadable(object, false)) {
+            return null;
+        }
+        String name = message.media.document != null ? FileLoader.getAttachFileName(message.media.document) : null;
+        File result;
+        int attempt = 0;
+        do {
+            result = processAttachment(prefs, true);
+        } while ("/".equals(result.getAbsolutePath()) && name != null && attempt++ < 5 && FileLoader.getInstance(prefs.getAccountId()).isLoadingFile(name));
+        if (!"/".equals(result.getAbsolutePath())) {
+            return result;
+        }
+        if (message.media.photo == null || message.media.photo.sizes == null) {
+            return null;
+        }
+        File best = null;
+        for (TLRPC.PhotoSize size : message.media.photo.sizes) {
+            if (size == null || size.location == null) {
+                continue;
+            }
+            for (int a = 0; a < 2; a++) {
+                File file = FileLoader.getInstance(prefs.getAccountId()).getPathToAttach(size, a == 1);
+                if (file.isFile() && file.length() > (best == null ? 0 : best.length())) {
+                    best = file;
+                }
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        // The name must not claim the size of the picture that was not there.
+        result = processAttachment(best, new File(AyuMessagesController.attachmentsPath, AyuUtils.getFilename(null, best)));
+        return "/".equals(result.getAbsolutePath()) ? null : result;
+    }
+
+    /**
+     * VortexGram: the original stays where it is. An open chat shows it from there and has no way to learn that it
+     * moved, so the picture vanished from the very message that was meant to be kept.
+     */
+    private static boolean keepCopy(File source, File target) {
+        File directory = target.getParentFile();
+        if (directory != null && !directory.exists()) {
+            directory.mkdirs();
+        }
+        if (directory != null && directory.getUsableSpace() < source.length() + 300L * 1024 * 1024) {
+            return AyuUtils.moveOrCopyFile(source, target);
+        }
+        try {
+            if (AndroidUtilities.copyFile(source, target) && target.length() == source.length()) {
+                return true;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        target.delete();
+        return false;
+    }
+
+    private static File processAttachment(AyuSavePreferences prefs, boolean download) {
         TLRPC.Message message = prefs.getMessage();
         if (message == null) return new File("/");
         if (message.media instanceof TLRPC.TL_messageMediaStory story && story.storyItem != null && story.storyItem.media != null) {
@@ -1131,7 +1204,7 @@ public abstract class AyuMessageUtils {
             }
         }
         // 允许按 Wi-Fi / 移动网络限额补下载：只找现有路径会让大部分附件退化成"仅元数据"
-        String path = AyuAttachments.getInstance(prefs.getAccountId()).getExistingPath(message, true);
+        String path = AyuAttachments.getInstance(prefs.getAccountId()).getExistingPath(message, download);
         File source = TextUtils.isEmpty(path) || "/".equals(path)
                 ? FileLoader.getInstance(prefs.getAccountId()).getPathToMessage(message)
                 : new File(path);
@@ -1139,8 +1212,19 @@ public abstract class AyuMessageUtils {
     }
 
     private static File processAttachment(File source, File target) {
-        if (source.exists()) {
-            boolean success = AyuUtils.moveOrCopyFile(source, target);
+        if (source.isFile()) {
+            if (source.equals(target)) {
+                return target;
+            }
+            boolean success = keepCopy(source, target);
+            if (!success) {
+                // Without the storage permission the folder in Downloads cannot be written on older Android versions.
+                File own = ApplicationLoader.applicationContext.getExternalFilesDir("Saved Attachments");
+                if (own != null) {
+                    target = new File(own, target.getName());
+                    success = keepCopy(source, target);
+                }
+            }
             if (!success && BuildVars.LOGS_ENABLED) {
                 Log.e(TAG, "Failed to move/copy media file from " + source.getAbsolutePath() + " to " + target.getAbsolutePath());
             }

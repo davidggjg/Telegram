@@ -69,6 +69,8 @@ public class AyuMessagesController {
             Long.MAX_VALUE
     };
     private static AyuMessagesController instance;
+    /** Waits for files, so that storing messages never has to. */
+    private final ExecutorService mediaExecutor = Executors.newFixedThreadPool(6);
     private static final String ATTACHMENTS_MAINTENANCE_KEY = "ayuLastAttachmentsMaintenance";
     private static final long MAINTENANCE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private final DeletedDialogService deletedDialogService;
@@ -704,7 +706,9 @@ public class AyuMessagesController {
         FileLog.d("saving message " + prefs.getMessageId() + " for " + prefs.getDialogId() + " with topic " + prefs.getTopicId());
 
         AyuMessageUtils.map(prefs, deletedMessage);
-        AyuMessageUtils.mapMedia(prefs, deletedMessage, true);
+        // VortexGram: stored at once with what is there. Waiting for a download first meant up to five minutes in which
+        // closing the app lost the whole message, and three such files held up everything deleted after them.
+        AyuMessageUtils.mapMedia(prefs, deletedMessage, true, false);
 
         Long fakeMsgId = withDaoRetry(
                 "onMessageDeletedInner#insert",
@@ -713,6 +717,19 @@ public class AyuMessagesController {
 
         if (fakeMsgId == null) {
             return false;
+        }
+
+        if (TextUtils.isEmpty(deletedMessage.mediaPath) && (deletedMessage.documentType == AyuConstants.DOCUMENT_TYPE_PHOTO || deletedMessage.documentType == AyuConstants.DOCUMENT_TYPE_FILE)) {
+            mediaExecutor.execute(() -> {
+                try {
+                    File file = AyuMessageUtils.fetchDeletedMedia(prefs);
+                    if (file != null) {
+                        updateMediaPath(prefs.getUserId(), prefs.getDialogId(), prefs.getMessageId(), file.getAbsolutePath());
+                    }
+                } catch (Throwable e) {
+                    FileLog.e("fetchDeletedMedia", e);
+                }
+            });
         }
 
         if (msg != null && msg.reactions != null) {
@@ -1101,6 +1118,11 @@ public class AyuMessagesController {
 
     public List<DeletedMessageFull> getLatestMessages(long userId, long dialogId, int limit) {
         return deletedMessageDao().getLatestMessages(userId, dialogId, limit);
+    }
+
+    /** VortexGram: from all chats, what was deleted last comes first. */
+    public List<DeletedMessageFull> getRecentlyDeleted(long userId, String query, int limit) {
+        return deletedMessageDao().getRecentlyDeleted(userId, query, limit);
     }
 
     public List<DeletedMessageFull> getOlderMessagesBefore(long userId, long dialogId, int before, int limit) {

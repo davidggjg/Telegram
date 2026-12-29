@@ -42,6 +42,12 @@ push_owned() { # local, remote
   adb shell restorecon -R "$(dirname "$2")"
 }
 
+# Taps the element with this text in the last screen; fails if it is not there.
+tap_text() {
+  local xy; xy=$(python3 -I "$HERE/find.py" "$(ls "$OUT"/*.xml | grep -E '/[0-9]+-' | sort -V | tail -1)" "$1")
+  [ -n "$xy" ] && adb shell input tap $xy
+}
+
 link() { adb shell am start -a android.intent.action.VIEW -d "$1" -p $PKG > /dev/null 2>&1; }
 
 launch() { adb shell am start -W -n $PKG/org.telegram.messenger.DefaultIcon > "$OUT/launch.txt" 2>&1; cat "$OUT/launch.txt"; }
@@ -87,6 +93,10 @@ push_db() {
 pull_db
 python3 -I "$HERE/seed.py" database "$OUT/db/cache4.db" | tee -a "$OUT/result.txt"
 push_db
+VORTEX=/data/data/$PKG/databases/vortex-data
+for f in "" -wal -shm; do adb pull $VORTEX$f "$OUT/db/vortex-data$f" > /dev/null 2>&1; done
+python3 -I "$HERE/seed.py" deleted "$OUT/db/vortex-data" | tee -a "$OUT/result.txt"
+adb shell rm -f $VORTEX-wal $VORTEX-shm; push_owned "$OUT/db/vortex-data" $VORTEX
 launch; pause 20; shot chat-list
 adb shell input tap $((W * 75 / 100)) $((H * 23 / 100)); pause 3; shot left-tab
 # The list draws its rows itself, so what it shows is checked by opening the second one.
@@ -106,8 +116,60 @@ P
 if [ -n "$XY" ]; then
   adb shell input tap $XY; pause 2; shot chat-menu
   grep -qE "Download all media|הורדת כל המדיה" "$OUT"/*chat-menu.xml && note "ok: download button is in the menu" || note "CHECK: download button not seen"
-  adb shell input keyevent BACK
+  if tap_text "Chat statistics|סטטיסטיקה"; then
+    pause 5; shot stats
+    # 60 kept ones and 2 deleted ones
+    grep -qE "(Messages|הודעות): 62" "$OUT"/*-stats.xml && note "ok: statistics count kept and deleted messages" || { note "STATISTICS wrong"; FAILED=1; }
+    adb shell input keyevent BACK; pause 1
+  else note "STATISTICS not in the menu"; FAILED=1; fi
+  adb shell input tap $XY; pause 2; shot chat-menu-again
+  if tap_text "Export chat|ייצוא"; then
+    pause 8; shot export
+    adb shell "cat /sdcard/Download/*/*.html /sdcard/Download/*.html" > "$OUT/export.html" 2> /dev/null
+    [ "$(grep -c '<div id=m' "$OUT/export.html")" = 62 ] && grep -q "deleted by somebody" "$OUT/export.html" \
+      && note "ok: chat exported with its deleted messages" || { note "EXPORT wrong"; FAILED=1; }
+  else note "EXPORT not in the menu"; FAILED=1; fi
 fi
+
+# Selecting: two long presses take what is between them, the button takes everything.
+hold_text() {
+  local xy; xy=$(python3 -I "$HERE/find.py" "$(ls "$OUT"/*.xml | grep -E '/[0-9]+-' | sort -V | tail -1)" "$1")
+  [ -n "$xy" ] && adb shell input swipe $xy $xy 1500
+}
+selected() { python3 -I - "$(ls "$OUT"/*-"$1".xml)" <<'P'
+import re, sys
+print(max([int(n) for n in re.findall(r'(?:text|content-desc)="(\d+)(?: [^"]*)?"', open(sys.argv[1], encoding='utf-8').read())] or [0]))
+P
+}
+adb shell am force-stop $PKG; launch; pause 15; link "tg://openmessage?chat_id=1500000001"; pause 6; shot select-open
+if hold_text "kept message 5[0-9]"; then
+  pause 2; shot select-one
+  for i in 1 2 3; do drag 35 75 400; pause 1; done
+  shot select-scrolled; hold_text "kept message [0-9]+"; pause 3; shot select-range
+  tap_text "Select all|בחירת הכול" || { note "SELECT ALL is not there"; FAILED=1; }
+  pause 6; shot select-all
+  tap_text "^Forward|^העבר"; pause 4; shot select-forward
+  note "selected: one $(selected select-one), range $(selected select-range), all $(selected select-all)"
+else note "SELECTING: no message found"; FAILED=1; fi
+adb shell am force-stop $PKG; launch; pause 15
+
+# Back in a group: what was written in between is missing here and has to be asked for again.
+link "tg://openmessage?chat_id=1500000003"; pause 6; shot rejoined
+pull_db; python3 -I "$HERE/seed.py" holes "$OUT/db/cache4.db" | tee -a "$OUT/result.txt"
+grep -q "to download again: \[(0, 60)\]" "$OUT/result.txt" && note "ok: missing messages of a rejoined group are asked for" || { note "MISSING MESSAGES are not asked for"; FAILED=1; }
+adb shell input keyevent BACK; pause 1
+
+link "https://t.me/nasettings/vortex"; pause 4; shot vortex
+if tap_text "Deleted messages from|הודעות שנמחקו בכל"; then
+  pause 5; shot deleted-all
+  adb shell input tap $((W / 2)) $((H * 16 / 100)); pause 5; shot deleted-one
+  adb shell input keyevent BACK; pause 1; adb shell input keyevent BACK; pause 1; shot vortex-again
+else note "DELETED MESSAGES not in the settings"; FAILED=1; fi
+if tap_text "Alerts for words|התראות על מילים"; then
+  pause 3; adb shell input text "kept"; pause 1; shot words
+  tap_text "^Save|^שמור|^שמירה"; pause 2; shot words-saved
+else note "WORDS not in the settings"; FAILED=1; fi
+adb shell input keyevent BACK; pause 1
 
 for page in "" vortex general appearance chat experimental translator emoji spy ayumoments ghost about; do
   link "https://t.me/nasettings/$page"; pause 4; shot "settings-${page:-main}"

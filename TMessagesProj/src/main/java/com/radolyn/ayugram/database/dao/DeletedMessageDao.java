@@ -82,6 +82,11 @@ public interface DeletedMessageDao {
     List<DeletedMessageFull> getLastMessages(long userId);
 
     @Transaction
+    @Query("SELECT * FROM deletedmessage WHERE userId = :userId AND (:query = '' OR text LIKE '%' || :query || '%' ESCAPE '\\') " +
+            "ORDER BY entityCreateDate DESC, date DESC, messageId DESC LIMIT :limit")
+    List<DeletedMessageFull> getRecentlyDeleted(long userId, String query, int limit);
+
+    @Transaction
     @Query("SELECT * FROM deletedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId < :before ORDER BY messageId DESC LIMIT :limit")
     List<DeletedMessageFull> getOlderMessagesBefore(long userId, long dialogId, int before, int limit);
 

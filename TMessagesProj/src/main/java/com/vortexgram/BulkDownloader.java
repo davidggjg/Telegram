@@ -33,7 +33,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+
+import xyz.nextalone.nagram.NaConfig;
 
 /**
  * Some groups remove you within seconds, so the order matters. What has to happen while you are still in is
@@ -49,6 +52,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class BulkDownloader {
 
+    public static final int TYPE_PHOTO = 1, TYPE_VIDEO = 2, TYPE_VOICE = 4, TYPE_MUSIC = 8, TYPE_FILE = 16;
+
     private static final int PAGE_SIZE = 100;
     private static final int HISTORY_PARALLEL = 4;
     private static final int MEDIA_PARALLEL = 6;
@@ -59,7 +64,11 @@ public final class BulkDownloader {
     private static final long TICK_MS = 400;
     private static final long MIN_FREE_BYTES = 300L * 1024 * 1024;
 
+    private static final long AUTO_WAIT_MS = 5000;
+
     private static final ConcurrentHashMap<String, BulkDownloader> RUNS = new ConcurrentHashMap<>();
+    /** What arrives in chats that are saved at once. Kept apart, because there is no end to announce. */
+    private static final ConcurrentHashMap<String, BulkDownloader> AUTO = new ConcurrentHashMap<>();
     private static final DispatchQueue queue = new DispatchQueue("vortexBulkDownloader");
 
     private static class Item {
@@ -84,16 +93,20 @@ public final class BulkDownloader {
     private final ArrayList<Item> active = new ArrayList<>();
     private final HashSet<String> known = new HashSet<>();
     private int historyTop;
+    /** The oldest message seen so far, 0 before the first page. */
+    private int historyBottom;
+    private boolean historyEndSeen;
     private int historyPages = 1, nextHistoryPage = 1, historyLoading;
     private int mediaPages, nextMediaPage, mediaLoading;
     private boolean indexFailed;
+    private boolean auto, ahead;
     private volatile boolean stopped;
     private volatile int found, done, failed;
 
-    private BulkDownloader(int account, long dialogId) {
+    private BulkDownloader(int account, long dialogId, String key) {
         this.account = account;
         this.dialogId = dialogId;
-        this.key = key(account, dialogId);
+        this.key = key;
     }
 
     private static String key(int account, long dialogId) {
@@ -134,13 +147,52 @@ public final class BulkDownloader {
         if (!isSupported(dialogId)) {
             return;
         }
-        BulkDownloader run = new BulkDownloader(account, dialogId);
+        BulkDownloader run = new BulkDownloader(account, dialogId, key(account, dialogId));
         if (RUNS.putIfAbsent(run.key, run) != null) {
             return;
         }
         LeftChats.keepMedia(account, dialogId, MessagesController.getInstance(account).getChat(-dialogId));
         queue.postRunnable(run::begin);
         TransferService.poke();
+    }
+
+    /** Names of files fetched ahead. Nobody asked for them, so they do not show up as a download. */
+    private static final Set<String> QUIET = ConcurrentHashMap.newKeySet();
+
+    public static boolean isQuiet(String fileName) {
+        return fileName != null && !QUIET.isEmpty() && QUIET.contains(fileName);
+    }
+
+    /**
+     * Fetches the media of messages that just arrived.
+     *
+     * @param ahead only in case the message gets deleted: whatever its type, without a notification
+     */
+    static void saveNew(int account, long dialogId, ArrayList<MessageObject> messages, boolean ahead) {
+        if (!isSupported(dialogId) || messages.isEmpty()) {
+            return;
+        }
+        ArrayList<MessageObject> arrived = new ArrayList<>(messages);
+        queue.postRunnable(() -> {
+            String key = (ahead ? "ahead_" : "") + key(account, dialogId);
+            BulkDownloader run = AUTO.get(key);
+            boolean start = run == null;
+            if (start) {
+                run = new BulkDownloader(account, dialogId, key);
+                run.auto = true;
+                run.ahead = ahead;
+            }
+            for (int a = 0; a < arrived.size(); a++) {
+                MessageObject message = arrived.get(a);
+                if (!message.isOut() && message.messageOwner != null) {
+                    run.add(message.messageOwner, message);
+                }
+            }
+            if (start && !run.pending.isEmpty()) {
+                AUTO.put(key, run);
+                run.tick();
+            }
+        });
     }
 
     /** @return false if nothing was running */
@@ -157,16 +209,20 @@ public final class BulkDownloader {
         for (BulkDownloader run : RUNS.values()) {
             run.stop();
         }
+        for (BulkDownloader run : AUTO.values()) {
+            run.stop();
+        }
     }
 
     private void stop() {
         stopped = true;
-        RUNS.remove(key, this);
+        (auto ? AUTO : RUNS).remove(key, this);
         queue.postRunnable(() -> {
             pending.clear();
             // What already came down stays, only the rest is not fetched.
             FileLoader loader = FileLoader.getInstance(account);
             for (Item item : active) {
+                QUIET.remove(item.fileName);
                 if (item.document != null) {
                     loader.cancelLoadFile(item.document, false);
                 } else {
@@ -189,6 +245,7 @@ public final class BulkDownloader {
                 return;
             }
             historyTop = page.messages.get(0).id;
+            historyBottom = page.messages.get(page.messages.size() - 1).id;
             historyPages = pagesOf(page);
             store(page, null);
             enqueue(page.messages);
@@ -235,11 +292,53 @@ public final class BulkDownloader {
                 nextHistoryPage = historyPages;
                 return;
             }
+            if (page.messages.isEmpty()) {
+                // Fewer pages than announced, or the server does not count this far: the rest is read one by one.
+                historyLoading--;
+                nextHistoryPage = historyPages;
+                return;
+            }
+            historyBottom = Math.min(historyBottom, page.messages.get(page.messages.size() - 1).id);
             enqueue(page.messages);
             // The next page waits until this one is written, or a long history would pile up in memory.
             store(page, () -> {
                 historyLoading--;
                 nextHistory();
+            });
+        });
+    }
+
+    /**
+     * The announced number of messages is an estimate. Only an empty answer to "what is older than this" proves that
+     * the beginning was reached, and nothing less may close the history: what is closed is never asked for again.
+     */
+    private void readRest() {
+        historyLoading++;
+        int from = historyBottom;
+        TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
+        req.peer = MessagesController.getInstance(account).getInputPeer(dialogId);
+        req.limit = PAGE_SIZE;
+        req.offset_id = from;
+        request(req, 0, page -> {
+            if (page == null) {
+                historyLoading--;
+                indexFailed = true;
+                return;
+            }
+            int oldest = page.messages.isEmpty() ? from : page.messages.get(page.messages.size() - 1).id;
+            if (oldest >= from) {
+                historyLoading--;
+                historyEndSeen = true;
+                MessagesStorage.getInstance(account).putMessages(new TLRPC.TL_messages_messages(), dialogId, MessagesController.LOAD_BACKWARD, from, false, 0, 0);
+                return;
+            }
+            historyBottom = oldest;
+            enqueue(page.messages);
+            store(page, from, () -> {
+                historyLoading--;
+                if (!stopped) {
+                    readRest();
+                }
             });
         });
     }
@@ -310,6 +409,11 @@ public final class BulkDownloader {
 
     /** Files the page as history, which also marks its range as downloaded. */
     private void store(TLRPC.messages_Messages page, Runnable whenWritten) {
+        store(page, page.messages.isEmpty() ? 0 : page.messages.get(0).id, whenWritten);
+    }
+
+    /** @param from the page holds everything there is below this message, down to its own last one */
+    private void store(TLRPC.messages_Messages page, int from, Runnable whenWritten) {
         if (!page.messages.isEmpty()) {
             MessagesController controller = MessagesController.getInstance(account);
             Integer inbox = controller.dialogs_read_inbox_max.get(dialogId);
@@ -325,7 +429,7 @@ public final class BulkDownloader {
                 controller.putUsers(users, false);
                 controller.putChats(chats, false);
             });
-            MessagesStorage.getInstance(account).putMessages(page, dialogId, MessagesController.LOAD_BACKWARD, page.messages.get(0).id, false, 0, 0);
+            MessagesStorage.getInstance(account).putMessages(page, dialogId, MessagesController.LOAD_BACKWARD, from, false, 0, 0);
         }
         if (whenWritten != null) {
             MessagesStorage.getInstance(account).getStorageQueue().postRunnable(() -> queue.postRunnable(whenWritten));
@@ -334,23 +438,31 @@ public final class BulkDownloader {
 
     private void enqueue(ArrayList<TLRPC.Message> messages) {
         for (int a = 0; a < messages.size(); a++) {
-            try {
-                Item item = itemOf(messages.get(a));
-                if (item != null && !TextUtils.isEmpty(item.fileName) && known.add(item.fileName)) {
-                    pending.add(item);
-                    found++;
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
+            messages.get(a).dialog_id = dialogId;
+            add(messages.get(a), null);
         }
         fill();
     }
 
-    private Item itemOf(TLRPC.Message message) {
-        message.dialog_id = dialogId;
+    /** @param object of this message, if there is one already */
+    private void add(TLRPC.Message message, MessageObject object) {
+        try {
+            Item item = itemOf(message, object);
+            if (item != null && !TextUtils.isEmpty(item.fileName) && known.add(item.fileName)) {
+                pending.add(item);
+                found++;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private Item itemOf(TLRPC.Message message, MessageObject object) {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) {
+            return null;
+        }
+        if (!ahead && (NaConfig.INSTANCE.getVortexSaveTypes().Int() & typeOf(media)) == 0) {
             return null;
         }
         Item item = new Item();
@@ -372,11 +484,28 @@ public final class BulkDownloader {
         } else {
             return null;
         }
-        item.message = new MessageObject(account, message, false, false);
+        item.message = object != null ? object : new MessageObject(account, message, false, false);
         return item;
     }
 
+    static int typeOf(TLRPC.MessageMedia media) {
+        TLRPC.Document document = media.document;
+        if (document == null) {
+            return TYPE_PHOTO;
+        } else if (MessageObject.isVoiceDocument(document)) {
+            return TYPE_VOICE;
+        } else if (MessageObject.isMusicDocument(document)) {
+            return TYPE_MUSIC;
+        } else if (MessageObject.isVideoDocument(document) || MessageObject.isRoundVideoDocument(document) || MessageObject.isGifDocument(document)) {
+            return TYPE_VIDEO;
+        }
+        return TYPE_FILE;
+    }
+
     private void fill() {
+        if (!ahead && NaConfig.INSTANCE.getVortexSaveWifiOnly().Bool() && !ApplicationLoader.isConnectedToWiFi()) {
+            return; // asked again with every tick
+        }
         FileLoader loader = FileLoader.getInstance(account);
         while (!stopped && active.size() < ACTIVE_FILES && !pending.isEmpty()) {
             Item item = pending.poll();
@@ -386,10 +515,14 @@ public final class BulkDownloader {
             }
             item.attempts++;
             active.add(item);
+            int priority = ahead ? FileLoader.PRIORITY_LOW : FileLoader.PRIORITY_NORMAL_UP;
+            if (ahead && !loader.isLoadingFile(item.fileName)) {
+                QUIET.add(item.fileName);
+            }
             if (item.document != null) {
-                loader.loadFile(item.document, item.message, FileLoader.PRIORITY_NORMAL_UP, 0);
+                loader.loadFile(item.document, item.message, priority, 0);
             } else {
-                loader.loadFile(ImageLocation.getForPhoto(item.size, item.photo), item.message, "jpg", FileLoader.PRIORITY_NORMAL_UP, 0);
+                loader.loadFile(ImageLocation.getForPhoto(item.size, item.photo), item.message, "jpg", priority, 0);
             }
         }
     }
@@ -414,6 +547,7 @@ public final class BulkDownloader {
                 continue;
             }
             it.remove();
+            QUIET.remove(item.fileName);
             if (exists(item)) {
                 done++;
             } else if (item.attempts < MAX_ATTEMPTS) {
@@ -424,21 +558,25 @@ public final class BulkDownloader {
         }
         if (FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE).getUsableSpace() < MIN_FREE_BYTES) {
             stop();
-            announce(LocaleController.formatString(R.string.VortexSaveChatNoSpace, done, found));
+            if (!auto) {
+                announce(LocaleController.formatString(R.string.VortexSaveChatNoSpace, done, found));
+            }
             return;
         }
         fill();
+        if (historyLoading == 0 && historyBottom > 0 && !historyEndSeen && !indexFailed) {
+            readRest();
+        }
         boolean indexing = historyLoading > 0 || mediaLoading > 0;
         if (indexing || !active.isEmpty() || !pending.isEmpty()) {
-            queue.postRunnable(this::tick, TICK_MS);
+            queue.postRunnable(this::tick, auto ? AUTO_WAIT_MS : TICK_MS);
+            return;
+        }
+        if (auto) {
+            AUTO.remove(key, this);
             return;
         }
         RUNS.remove(key, this);
-        if (!indexFailed) {
-            // All of it was read, so there is nothing left to ask the server for.
-            TLRPC.TL_messages_messages end = new TLRPC.TL_messages_messages();
-            MessagesStorage.getInstance(account).putMessages(end, dialogId, MessagesController.LOAD_BACKWARD, 0, false, 0, 0);
-        }
         String text = LocaleController.formatString(R.string.VortexSaveChatDone, done, found);
         if (indexFailed) {
             text += "\n" + LocaleController.getString(R.string.VortexSaveChatPartial);

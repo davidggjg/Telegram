@@ -10,6 +10,7 @@ import time
 USER_ID = 777000123
 KICKED = 1500000001
 LEFT = 1500000002
+REJOINED = 1500000003
 
 
 def i32(v):
@@ -44,8 +45,12 @@ def chat(chat_id, title):
     return i32(0x17d493d5) + i32(1 << 8) + i64(chat_id) + i64(1) + string(title)
 
 
+def member_chat(chat_id, title):
+    return i32(0x41cbf256) + i32(0) + i64(chat_id) + string(title) + i32(0x37c1011c) + i32(3) + i32(1) + i32(1)
+
+
 def message(chat_id, mid, date, text):
-    peer = i32(0xa2a5371e) + i64(chat_id)
+    peer = i32(0x36c6019a if chat_id == REJOINED else 0xa2a5371e) + i64(chat_id)
     sender = i32(0x59511722) + i64(USER_ID)
     return i32(0x7600b9d3) + i32(1 << 8) + i32(0) + i32(mid) + sender + peer + i32(date) + string(text)
 
@@ -54,9 +59,11 @@ def database(path):
     db = sqlite3.connect(path)
     now = int(time.time())
     db.execute('REPLACE INTO users VALUES(?,?,?,?)', (USER_ID, 'smoke;;;', 0, user()))
-    for chat_id, title in ((KICKED, 'Kicked group'), (LEFT, 'Left group')):
-        db.execute('REPLACE INTO chats VALUES(?,?,?)', (chat_id, title.lower(), chat(chat_id, title)))
+    for chat_id, title in ((KICKED, 'Kicked group'), (LEFT, 'Left group'), (REJOINED, 'Rejoined group')):
+        db.execute('REPLACE INTO chats VALUES(?,?,?)', (chat_id, title.lower(), member_chat(chat_id, title) if chat_id == REJOINED else chat(chat_id, title)))
         for mid in range(1, 61):
+            if chat_id == REJOINED and 20 <= mid < 40:
+                continue  # written while not a member
             date = now - 86400 + mid * 60
             db.execute('REPLACE INTO messages_v2 VALUES(' + ','.join('?' * 20) + ')',
                        (mid, -chat_id, 3, 0, date, message(chat_id, mid, date, 'kept message %d' % mid),
@@ -72,9 +79,10 @@ def database(path):
 
 def kept(path):
     ids = ''.join('<string>%d</string>' % -c for c in (KICKED, LEFT))
+    opened = ids + '<string>%d</string>' % -REJOINED
     with open(path, 'w') as f:
         f.write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-                '    <set name="kept_%d">%s</set>\n    <set name="opened_%d">%s</set>\n</map>\n' % (USER_ID, ids, USER_ID, ids))
+                '    <set name="kept_%d">%s</set>\n    <set name="opened_%d">%s</set>\n</map>\n' % (USER_ID, ids, USER_ID, opened))
 
 
 def network(path):
@@ -90,6 +98,32 @@ def network(path):
             + i32(int(time.time())) + i32(0) + i32(1) + datacenter)
     with open(path, 'wb') as f:
         f.write(i32(len(data)) + data + b'\0' * 4)
+
+
+def holes(path):
+    db = sqlite3.connect(path)
+    print('to download again:', db.execute('SELECT start, end FROM messages_holes WHERE uid = ?', (-REJOINED,)).fetchall())
+    db.close()
+
+
+def deleted(path):
+    """Messages that others deleted, as the app keeps them."""
+    db = sqlite3.connect(path)
+    columns = db.execute('PRAGMA table_info(deletedmessage)').fetchall()
+    now = int(time.time())
+    for mid, chat_id, text in ((61, KICKED, 'deleted by somebody'), (62, KICKED, 'deleted later'), (61, LEFT, 'deleted elsewhere')):
+        row = {'userId': USER_ID, 'dialogId': -chat_id, 'peerId': -chat_id, 'fromId': USER_ID, 'messageId': mid,
+               'date': now - 3600 + mid, 'entityCreateDate': now - 600 + mid, 'text': text}
+        names, values = [], []
+        for _, name, kind, required, _, key in columns:
+            if key:
+                continue
+            names.append(name)
+            values.append(row.get(name, 0 if required and 'INT' in kind else None))
+        db.execute('INSERT INTO deletedmessage(%s) VALUES(%s)' % (','.join(names), ','.join('?' * len(names))), values)
+    db.commit()
+    print('deleted messages:', db.execute('SELECT count(*) FROM deletedmessage').fetchone()[0])
+    db.close()
 
 
 def downgrade(path):
@@ -119,6 +153,10 @@ def folders(path):
 
 if sys.argv[1] == 'downgrade':
     downgrade(sys.argv[2])
+elif sys.argv[1] == 'holes':
+    holes(sys.argv[2])
+elif sys.argv[1] == 'deleted':
+    deleted(sys.argv[2])
 elif sys.argv[1] == 'folders':
     folders(sys.argv[2])
 elif sys.argv[1] == 'network':

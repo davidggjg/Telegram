@@ -2360,7 +2360,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public int sendMessage(ArrayList<MessageObject> messages, final long peer, boolean forwardFromMyName, boolean hideCaption, boolean notify, int scheduleDate, int scheduleRepeatPeriod, MessageObject replyToTopMsg, int video_timestamp, long payStars, long monoForumPeerId, MessageSuggestionParams suggestionParams, Utilities.Callback2<Integer, String> onAsyncFailure) {
-        final int batchSize = NaConfig.INSTANCE.getVortexForwardBatchSize().Int();
+        final int wantedBatchSize = NaConfig.INSTANCE.getVortexForwardBatchSize().Int();
+        // Thousands of messages at once would only be refused by the server.
+        final int batchSize = wantedBatchSize <= 0 && messages != null && messages.size() > 1000 ? 100 : wantedBatchSize;
         if (batchSize > 0 && messages != null && messages.size() > batchSize && scheduleDate == 0 && payStars <= 0
                 && !DialogObject.isEncryptedDialog(peer) && !hasAyuForwardMessages(messages)) {
             final ArrayList<ArrayList<MessageObject>> batches = vortexForwardBatches(messages, batchSize);

@@ -503,6 +503,11 @@ public class ChatActivity extends BaseFragment implements
     private final static int nkactionbarbtn_reply = 2000;
     private final static int nkactionbarbtn_selectBetween = 2001;
     private final static int nkactionbarbtn_action_mode_other = 2002;
+    private final static int nkactionbarbtn_selectAll = 2003;
+    /** Kept in memory while they are selected. */
+    private final static int VORTEX_SELECT_LIMIT = 10000;
+    /** Above this, forwarding asks once and sends, because laying out a preview of all of them would freeze the app. */
+    private final static int VORTEX_PREVIEW_LIMIT = 1000;
 
     private final static int nkheaderbtn_show_pinned = 2003;
     private final static int nkheaderbtn_zibi = 2004;
@@ -544,6 +549,10 @@ public class ChatActivity extends BaseFragment implements
     private final static int nkbtn_viewDeleted = 2101;
     private final static int nkbtn_vortexSaveChat = 2150;
     private final static int nkbtn_vortexRemoveChat = 2151;
+    private final static int nkbtn_vortexReload = 2152;
+    private final static int nkbtn_vortexExport = 2153;
+    private final static int nkbtn_vortexStats = 2154;
+    private final static int nkbtn_vortexAutoSave = 2155;
 
     public int shareAlertDebugMode = DEBUG_SHARE_ALERT_MODE_NORMAL;
     public boolean shareAlertDebugTopicsSlowMotion;
@@ -607,6 +616,8 @@ public class ChatActivity extends BaseFragment implements
     private boolean chatActivityEnterViewAnimateBeforeSending;
     private ActionBarMenuItem.Item timeItem2;
     private ActionBarMenuItem.Item vortexSaveChatItem;
+    private ActionBarMenuItem.Item vortexAutoSaveItem;
+    private boolean vortexForwardConfirmed;
     private ComposeDrawable otherIcon;
     private ActionBarMenu.LazyItem attachItem;
     private ActionBarMenuItem.Item pluginChatActionMenuGapItem;
@@ -2190,6 +2201,9 @@ public class ChatActivity extends BaseFragment implements
             if (!actionBar.isActionModeShowed() && (!isReport() || showMenu)) {
                 result = createMenu(view, false, true, x, y, true);
             } else {
+                if (view instanceof ChatMessageCell && vortexSelectUpTo(((ChatMessageCell) view).getMessageObject())) {
+                    return true;
+                }
                 boolean outside = false;
                 if (view instanceof ChatMessageCell) {
                     outside = !((ChatMessageCell) view).isInsideBackground(x, y);
@@ -2262,7 +2276,7 @@ public class ChatActivity extends BaseFragment implements
                         return;
                     }
                     if (messageObject.contentType == 0) {
-                        if (selected && selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= 1000) {
+                        if (selected && selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= VORTEX_SELECT_LIMIT) {
                             limitReached = true;
                         } else {
                             limitReached = false;
@@ -3714,6 +3728,7 @@ public class ChatActivity extends BaseFragment implements
             .add(NotificationCenter.regexFiltersUpdated)
             .add(AyuConstants.MESSAGES_DELETED_NOTIFICATION)
             .add(AyuConstants.HISTORY_FLUSHED_NOTIFICATION)
+            .add(com.vortexgram.HistoryRepair.HISTORY_REOPENED)
             .add(AyuConstants.DELETED_MEDIA_LOADED_NOTIFICATION);
 
         observersGroup
@@ -5309,6 +5324,9 @@ public class ChatActivity extends BaseFragment implements
                 @Override
                 public void onShowSubMenu() {
                     updateScrimSourceBitmap();
+                    if (vortexAutoSaveItem != null) {
+                        vortexAutoSaveItem.setText(getString(com.vortexgram.ChatWatcher.isAutoSave(currentAccount, dialog_id) ? R.string.VortexAutoSaveOff : R.string.VortexAutoSave));
+                    }
                     if (vortexSaveChatItem != null) {
                         vortexSaveChatItem.setText(com.vortexgram.BulkDownloader.getMenuText(currentAccount, dialog_id));
                         vortexSaveChatItem.setIcon(com.vortexgram.BulkDownloader.isRunning(currentAccount, dialog_id) ? R.drawable.msg_cancel : R.drawable.msg_download);
@@ -5438,6 +5456,12 @@ public class ChatActivity extends BaseFragment implements
             }
             if (chatMode == MODE_DEFAULT && com.vortexgram.BulkDownloader.isSupported(dialog_id)) {
                 vortexSaveChatItem = headerItem.lazilyAddSubItem(nkbtn_vortexSaveChat, R.drawable.msg_download, com.vortexgram.BulkDownloader.getMenuText(currentAccount, dialog_id));
+                vortexAutoSaveItem = headerItem.lazilyAddSubItem(nkbtn_vortexAutoSave, R.drawable.msg_autodelete, getString(com.vortexgram.ChatWatcher.isAutoSave(currentAccount, dialog_id) ? R.string.VortexAutoSaveOff : R.string.VortexAutoSave));
+                headerItem.lazilyAddSubItem(nkbtn_vortexExport, R.drawable.msg_share, getString(R.string.VortexExport));
+                headerItem.lazilyAddSubItem(nkbtn_vortexStats, R.drawable.msg_stats, getString(R.string.VortexStats));
+                if (currentChat != null && threadMessageId == 0 && !com.vortexgram.LeftChats.isGone(currentChat)) {
+                    headerItem.lazilyAddSubItem(nkbtn_vortexReload, R.drawable.msg_retry, getString(R.string.VortexReload));
+                }
             }
             boolean allowShowPinned;
             if (currentChat != null) {
@@ -12149,6 +12173,7 @@ public class ChatActivity extends BaseFragment implements
         getParentActivity().getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
         int maxActionBarItems = (int) (Math.ceil(displayMetrics.widthPixels  / (double) AndroidUtilities.dp(54))) - 2;
         isActionBarTooNarrow = maxActionBarItems < 6;
+        actionModeViews.add(actionMode.addItemWithWidth(nkactionbarbtn_selectAll, R.drawable.ic_select_all, AndroidUtilities.dp(54), LocaleController.getString(R.string.VortexSelectAll)));
         actionModeViews.add(actionMode.addItemWithWidth(nkactionbarbtn_reply, R.drawable.menu_reply, AndroidUtilities.dp(54), LocaleController.getString(R.string.Reply)));
         actionModeViews.add(actionMode.addItemWithWidth(edit, R.drawable.msg_edit, AndroidUtilities.dp(54), LocaleController.getString(R.string.Edit)));
         actionModeViews.add(actionMode.addItemWithWidth(nkactionbarbtn_selectBetween, R.drawable.ic_select_between, AndroidUtilities.dp(54), LocaleController.getString(R.string.SelectBetween)));
@@ -12200,6 +12225,8 @@ public class ChatActivity extends BaseFragment implements
         actionMode.setItemVisibility(delete, cantDeleteMessagesCount == 0 ? View.VISIBLE : View.GONE);
         actionMode.setItemVisibility(tag_message, getUserConfig().isPremium() ? View.VISIBLE : View.GONE);
         actionMode.setItemVisibility(share, View.GONE);
+        actionMode.setItemVisibility(nkactionbarbtn_selectAll, vortexCanSelectAll() ? View.VISIBLE : View.GONE);
+        vortexFitActionMode();
 
         actionModeOtherItem.setSubItemVisibility(star, selectedMessagesCanStarIds[0].size() + selectedMessagesCanStarIds[1].size() != 0);
         boolean doShrinkActionBarItems = isActionBarTooNarrow && actionMode.getItem(edit).getVisibility() == View.VISIBLE && actionMode.getItem(copy).getVisibility() == View.VISIBLE && actionMode.getItem(delete).getVisibility() == View.VISIBLE;
@@ -22116,7 +22143,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             } else {
-                if (selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= 1000) {
+                if (selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= VORTEX_SELECT_LIMIT) {
                     AndroidUtilities.shakeView(selectedMessagesCountTextView);
                     Vibrator vibrator = (Vibrator) ApplicationLoader.applicationContext.getSystemService(Context.VIBRATOR_SERVICE);
                     if (vibrator != null) {
@@ -22436,9 +22463,12 @@ public class ChatActivity extends BaseFragment implements
                 if (actionModeOtherItem != null) {
                     actionModeOtherItem.setSubItemVisibility(nkbtn_translate, !isTranslatingDialog(messageObject));
                 }
+                vortexFitActionMode();
             }
         }
-        updateSelectedMessageReactions();
+        if (last) {
+            updateSelectedMessageReactions();
+        }
     }
 
     public void updateSelectedMessageReactions() {
@@ -22513,6 +22543,151 @@ public class ChatActivity extends BaseFragment implements
         addToSelectedMessages(message, outside);
         updateActionModeTitle();
         updateVisibleRows();
+    }
+
+    private boolean vortexCanSelectAll() {
+        return chatMode == MODE_DEFAULT && currentEncryptedChat == null && !isReport() && !isFeedSearch() && (threadMessageId == 0 || isTopic);
+    }
+
+    /** One more button does not fit on a narrow screen next to all the others. The least needed ones go first. */
+    private void vortexFitActionMode() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final ActionBarMenu menu = actionBar.createActionMode();
+        final int[] order = {combine_message, star, nkactionbarbtn_reply, edit};
+        int visible = 0;
+        for (int a = 0; a < menu.getChildCount(); a++) {
+            final View child = menu.getChildAt(a);
+            if (child instanceof ActionBarMenuItem && child.getVisibility() == View.VISIBLE) {
+                visible++;
+            }
+        }
+        final int fits = Math.max(3, (AndroidUtilities.displaySize.x - dp(85 + 24)) / dp(54));
+        for (int a = 0; a < order.length && visible > fits; a++) {
+            final ActionBarMenuItem item = menu.getItem(order[a]);
+            if (item != null && item.getVisibility() == View.VISIBLE) {
+                item.setVisibility(View.GONE);
+                visible--;
+            }
+        }
+    }
+
+    private boolean vortexIsSelected(int id) {
+        return selectedMessagesIds[0].indexOfKey(id) >= 0;
+    }
+
+    private boolean vortexSelectable(MessageObject message) {
+        if (message == null || message.getId() <= 0 || message.contentType != 0 || message.getDialogId() != dialog_id || message.isSponsored() || message.isEphemeral()) {
+            return false;
+        }
+        final int type = getMessageType(message);
+        if (type < MESSAGE_TYPE_MEDIA || type == MESSAGE_TYPE_SEND_ERROR_TEXT) {
+            return false;
+        }
+        if (AyuFilter.shouldHideIgnoredBlockedMessages() && AyuFilter.isIgnoredBlockedMessage(message)) {
+            return false;
+        }
+        MessageObject.GroupedMessages group = getGroup(message.getGroupId());
+        if (group == null) {
+            group = getValidGroupedMessage(message);
+        }
+        final MessageObject primary = group != null ? group.findPrimaryMessageObject() : null;
+        return !AyuFilter.shouldHideFilteredMessage(primary != null ? primary : message, group);
+    }
+
+    /**
+     * A long press on a message while others are selected takes everything up to the nearest selected one.
+     *
+     * @return false if there is nothing in between
+     */
+    private boolean vortexSelectUpTo(MessageObject message) {
+        if (!vortexCanSelectAll() || !actionBar.isActionModeShowed() || selectedMessagesIds[0].size() == 0 || !vortexSelectable(message) || vortexIsSelected(message.getId())) {
+            return false;
+        }
+        final int id = message.getId();
+        int nearest = 0;
+        for (int a = 0; a < selectedMessagesIds[0].size(); a++) {
+            final int selected = selectedMessagesIds[0].keyAt(a);
+            if (nearest == 0 || Math.abs((long) selected - id) < Math.abs((long) nearest - id)) {
+                nearest = selected;
+            }
+        }
+        final int from = Math.min(nearest, id), to = Math.max(nearest, id);
+        if (messagesDict[0].indexOfKey(nearest) < 0) {
+            // Scrolled so far that the list was loaded anew: what lies in between is not here.
+            vortexLoadAndSelect(from, to);
+            return true;
+        }
+        final ArrayList<MessageObject> between = new ArrayList<>();
+        for (int a = 0; a < messages.size(); a++) {
+            final MessageObject object = messages.get(a);
+            if (object.getId() >= from && object.getId() <= to && !vortexIsSelected(object.getId()) && vortexSelectable(object)) {
+                between.add(object);
+            }
+        }
+        if (between.size() < 2) {
+            return false;
+        }
+        vortexAddToSelection(between);
+        return true;
+    }
+
+    private void vortexAddToSelection(ArrayList<MessageObject> list) {
+        final ArrayList<MessageObject> add = new ArrayList<>();
+        for (int a = 0; a < list.size(); a++) {
+            final MessageObject loaded = messagesDict[0].get(list.get(a).getId());
+            final MessageObject message = loaded != null ? loaded : list.get(a);
+            if (!vortexIsSelected(message.getId()) && vortexSelectable(message) && (threadMessageObjects == null || !threadMessageObjects.contains(message))) {
+                add.add(message);
+            }
+        }
+        final int room = VORTEX_SELECT_LIMIT - selectedMessagesIds[0].size() - selectedMessagesIds[1].size();
+        final int count = Math.min(room, add.size());
+        for (int a = 0; a < count; a++) {
+            addToSelectedMessages(add.get(a), false, a == count - 1);
+        }
+        updateActionModeTitle();
+        updateVisibleRows();
+    }
+
+    private void vortexLoadAndSelect(int from, int to) {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final AlertDialog[] progress = new AlertDialog[1];
+        final com.vortexgram.WholeHistory history = new com.vortexgram.WholeHistory(currentAccount, dialog_id, isTopic ? getTopicId() : 0, from, to, VORTEX_SELECT_LIMIT, new com.vortexgram.WholeHistory.Listener() {
+            @Override
+            public void onProgress(int count) {
+                if (progress[0] != null) {
+                    progress[0].setMessage(LocaleController.formatString(R.string.VortexSelecting, count));
+                }
+            }
+
+            @Override
+            public void onDone(ArrayList<MessageObject> list, boolean complete) {
+                if (progress[0] != null) {
+                    progress[0].dismiss();
+                }
+                // The selection may have been closed meanwhile.
+                if (getParentActivity() == null || !actionBar.isActionModeShowed()) {
+                    return;
+                }
+                vortexAddToSelection(list);
+                if (!complete) {
+                    BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.info, LocaleController.formatString(R.string.VortexSelectedPart, selectedMessagesIds[0].size())).show();
+                }
+            }
+        });
+        progress[0] = new AlertDialog.Builder(getParentActivity(), themeDelegate)
+                .setTitle(getString(R.string.VortexSelectAll))
+                .setMessage(LocaleController.formatString(R.string.VortexSelecting, 0))
+                .setPositiveButton(getString(R.string.VortexStop), (dialog, which) -> history.stop())
+                .create();
+        progress[0].setCanceledOnTouchOutside(false);
+        progress[0].setOnCancelListener(dialog -> history.stop());
+        progress[0].show();
+        history.start();
     }
 
     private void updateActionModeTitle() {
@@ -26098,7 +26273,9 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.removeAllMessagesFromDialog) {
             long did = (Long) args[0];
             if (did == dialog_id && channelRemovedFromNews && isNewsChannel()) return;
-            if (dialog_id == did && !AyuSavePreferences.saveDeletedMessageFor(currentAccount, did, 0)) {
+            // VortexGram: "true" is not a deletion. The server says that too much was missed and the chat has to load what is
+            // in between; skipped for the sake of keeping deleted messages, everything in between stayed invisible.
+            if (dialog_id == did && ((Boolean) args[1] || !AyuSavePreferences.saveDeletedMessageFor(currentAccount, did, 0))) {
                 setFilterMessages(false);
                 if (threadMessageId != 0) {
                     if (forwardEndReached[0]) {
@@ -28027,6 +28204,16 @@ public class ChatActivity extends BaseFragment implements
                 startMessageUnselect();
             }
         }
+        else if (id == com.vortexgram.HistoryRepair.HISTORY_REOPENED) {
+            if ((Long) args[0] == dialog_id && chatMode == MODE_DEFAULT && threadMessageId == 0) {
+                if (chatLayoutManager != null && forwardEndReached[0] && chatLayoutManager.findFirstVisibleItemPosition() <= 1) {
+                    vortexReloadMessages();
+                } else {
+                    // Somewhere in the middle of the history: do not take the reader away from it.
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.VortexMissingFound), getString(R.string.VortexMissingLoad), this::vortexReloadMessages).show();
+                }
+            }
+        }
         else if (id == AyuConstants.HISTORY_FLUSHED_NOTIFICATION) {
             if (args.length > 1 && args[1] instanceof AyuHistoryDeletion deletion) applyHistoryDeletion(deletion);
         }
@@ -29946,6 +30133,26 @@ public class ChatActivity extends BaseFragment implements
             return null;
         }
         return messagesDict[loadIndex].get(messageId);
+    }
+
+    /** Loads the open chat from the start, the way switching a topic does. */
+    private void vortexReloadMessages() {
+        if (chatMode != MODE_DEFAULT || threadMessageId != 0 || isFeedSearch() || getParentActivity() == null) {
+            return;
+        }
+        getConnectionsManager().cancelRequestsForGuid(classGuid);
+        getMessagesStorage().cancelTasksForGuid(classGuid);
+        classGuid = ConnectionsManager.generateClassGuid();
+        startLoadFromMessageId = 0;
+        clearOnLoadAndScrollMessageId = -1;
+        firstMessagesLoaded = false;
+        historyPreloaded = false;
+        clearOnLoad = true;
+        first = true;
+        first_unread_id = 0;
+        unreadMessageObject = null;
+        waitingForLoad.clear();
+        firstLoadMessages();
     }
 
     private void applyHistoryDeletion(AyuHistoryDeletion deletion) {
@@ -39198,7 +39405,21 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        if (!fragment.isQuote && (dids.size() > 1 || dids.get(0).dialogId == getUserConfig().getClientUserId() || message != null || scheduleDate != 0 || !notify)) {
+        final boolean manyMessages = fmessages.size() > VORTEX_PREVIEW_LIMIT;
+        if (manyMessages && !vortexForwardConfirmed && fragment.getParentActivity() != null) {
+            new AlertDialog.Builder(fragment.getParentActivity(), themeDelegate)
+                    .setTitle(getString(R.string.Forward))
+                    .setMessage(LocaleController.formatString(R.string.VortexForwardMany, fmessages.size()))
+                    .setPositiveButton(getString(R.string.Forward), (dialog, which) -> {
+                        vortexForwardConfirmed = true;
+                        didSelectDialogs(fragment, dids, message, param, notify, scheduleDate, scheduleRepeatPeriod, topicsFragment);
+                        vortexForwardConfirmed = false;
+                    })
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .show();
+            return false;
+        }
+        if (!fragment.isQuote && (manyMessages || dids.size() > 1 || dids.get(0).dialogId == getUserConfig().getClientUserId() || message != null || scheduleDate != 0 || !notify)) {
             return !AlertsCreator.ensurePaidMessagesMultiConfirmationTopicKeys(currentAccount, dids, fmessages.size() + (TextUtils.isEmpty(message) ? 0 : 1), prices -> {
                 if (fragment.resetDelegate) {
                     fragment.setDelegate(null);
@@ -49918,6 +50139,8 @@ public class ChatActivity extends BaseFragment implements
             }
             getMessageHelper().resetMessageContent(dialog_id, messages);
             clearSelectionMode();
+        } else if (id == nkactionbarbtn_selectAll) {
+            vortexLoadAndSelect(1, Integer.MAX_VALUE);
         } else if (id == nkactionbarbtn_selectBetween) {
             ArrayList<Integer> ids = new ArrayList<>();
             for (int a = 1; a >= 0; a--) {
@@ -49955,7 +50178,7 @@ public class ChatActivity extends BaseFragment implements
                         continue;
                     }
 
-                    if (selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= 1000) {
+                    if (selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= VORTEX_SELECT_LIMIT) {
                         if (message.getId() != begin) {
                             for (int x = 0; x < messages.size(); x++) {
                                 MessageObject msg = messages.get(x);
@@ -50006,6 +50229,20 @@ public class ChatActivity extends BaseFragment implements
                 com.vortexgram.BulkDownloader.start(currentAccount, dialog_id);
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.ic_download, getString(R.string.VortexSaveChatStarted), getString(R.string.VortexStop), () -> com.vortexgram.BulkDownloader.stop(currentAccount, dialog_id)).show();
             }
+        } else if (id == nkbtn_vortexReload) {
+            if (getConnectionsManager().getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.error, getString(R.string.VortexNoConnection)).show();
+            } else {
+                com.vortexgram.HistoryRepair.reopen(currentAccount, dialog_id, this::vortexReloadMessages);
+            }
+        } else if (id == nkbtn_vortexAutoSave) {
+            boolean on = !com.vortexgram.ChatWatcher.isAutoSave(currentAccount, dialog_id);
+            com.vortexgram.ChatWatcher.setAutoSave(currentAccount, dialog_id, on);
+            BulletinFactory.of(this).createSimpleBulletin(on ? R.raw.ic_download : R.raw.ic_delete, getString(on ? R.string.VortexAutoSaveIsOn : R.string.VortexAutoSaveIsOff)).show();
+        } else if (id == nkbtn_vortexExport) {
+            com.vortexgram.ChatExport.start(this, dialog_id);
+        } else if (id == nkbtn_vortexStats) {
+            com.vortexgram.ChatStats.show(this, dialog_id);
         } else if (id == nkbtn_vortexRemoveChat) {
             AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), themeDelegate);
             builder.setTitle(getString(R.string.VortexRemoveLeftChat));
