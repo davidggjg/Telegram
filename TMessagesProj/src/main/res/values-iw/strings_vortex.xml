@@ -1218,4 +1218,7 @@
     <string name="VortexSenderBanDeleteInfo">לחסום את %1$s ולמחוק את כל ההודעות מהשולח הזה בקבוצה, אצל כולם? אי אפשר לשחזר את ההודעות.</string>
     <string name="VortexSenderBanInfo">לחסום את %1$s? אין לך הרשאה למחוק הודעות, ולכן הן יישארו.</string>
     <string name="VortexSenderFailed">השרת לא ענה על הבקשה.</string>
+    <string name="VortexPassingOn">מוריד ומעלה במקביל: %1$d%%</string>
+    <string name="VortexPassingAsk">העברה ישירה</string>
+    <string name="VortexPassingRefused">השרת סירב להעברה ישירה</string>
 </resources>

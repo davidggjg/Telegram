@@ -91,11 +91,14 @@ public class TransferService extends Service {
                 FileLoader.getInstance(a).countTransfers(result, all);
             }
         }
+        if (DirectCopy.isAnyRunning()) {
+            result[1]++;
+        }
         return result;
     }
 
     private static boolean isActive(int[] transfers) {
-        return transfers[0] > 0 || transfers[1] > 0 || BulkDownloader.isAnyRunning();
+        return transfers[0] > 0 || transfers[1] > 0 || BulkDownloader.isAnyRunning() || DirectCopy.isAnyRunning();
     }
 
     @Override

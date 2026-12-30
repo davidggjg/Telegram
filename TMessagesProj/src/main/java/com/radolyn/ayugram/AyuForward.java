@@ -7,10 +7,12 @@ import com.radolyn.ayugram.controllers.AyuAttachments;
 import com.radolyn.ayugram.controllers.AyuMapper;
 import com.radolyn.ayugram.utils.AyuMessageUtils;
 import com.radolyn.ayugram.utils.seq.AyuSequentialUtils;
+import com.vortexgram.DirectCopy;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SendMessageChatArguments;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLoader;
@@ -19,6 +21,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessageSuggestionParams;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
@@ -309,51 +312,165 @@ public class AyuForward {
     }
 
     private void executeForward(ArrayList<MessageObject> messages, long targetDialogId, boolean hideCaption, boolean notify, int scheduleDate, long payStars, long taskId, CompletionCallback onComplete) {
+        DirectCopy direct = null;
         try {
             if (!ensureTaskCanProceed(taskId, onComplete)) {
                 return;
             }
 
             boolean fullAyuForwardsNeeded = isFullAyuForwardsNeeded(messages);
-            ArrayList<MessageObject> pendingDownloads = collectPendingDownloads(messages, fullAyuForwardsNeeded);
-            if (!pendingDownloads.isEmpty()) {
-                updateLoadingState(LocaleController.getString(R.string.ForceForwardStatusWaitingDownloads));
-                AyuSequentialUtils.loadDocumentsSync(currentAccount, pendingDownloads);
-                if (!ensureTaskCanProceed(taskId, onComplete)) {
-                    return;
-                }
-            }
-
-            LongSparseArray<ForwardGroupInfo> groupInfos = new LongSparseArray<>();
-            prepareGroupState(messages, groupInfos);
             totalMessages = messages.size();
             sentMessages = 0;
             skippedMessages = 0;
             updateForwardingState(LocaleController.getString(R.string.ForceForwardStatusStarting));
 
-            for (int i = 0; i < messages.size(); i++) {
+            DirectCopy.Target target = directTarget(targetDialogId, notify, scheduleDate, payStars);
+            if (target != null) {
+                direct = new DirectCopy(currentAccount, new DirectCopy.Control() {
+                    @Override
+                    public boolean isStopped() {
+                        return disposed || stopRequested || !isTaskActive(taskId);
+                    }
+
+                    @Override
+                    public void onProgress(int percent) {
+                        updateForwardingState(LocaleController.formatString(R.string.VortexPassingOn, percent));
+                    }
+
+                    @Override
+                    public void onRefused() {
+                        updateForwardingState(LocaleController.getString(R.string.VortexPassingRefused));
+                    }
+                });
+            }
+
+            for (int from = 0, to; from < messages.size(); from = to) {
                 if (!ensureTaskCanProceed(taskId, onComplete)) {
                     return;
                 }
-                MessageObject messageObject = messages.get(i);
-                if (messageObject == null || messageObject.messageOwner == null) {
-                    onMessageSkipped();
-                    continue;
+                to = endOfAlbum(messages, from);
+                ArrayList<MessageObject> album = new ArrayList<>(messages.subList(from, to));
+
+                if (direct != null && canSendDirectly(album, fullAyuForwardsNeeded)) {
+                    ArrayList<DirectCopy.Item> next = new ArrayList<>();
+                    for (int i = to; i < Math.min(messages.size(), to + 4); i++) {
+                        if (DirectCopy.canSend(messages.get(i)) && !hasLocalCopy(messages.get(i))) {
+                            next.add(directItem(messages.get(i), hideCaption));
+                        }
+                    }
+                    ArrayList<DirectCopy.Item> items = new ArrayList<>();
+                    boolean stored = true;
+                    for (MessageObject messageObject : album) {
+                        items.add(directItem(messageObject, hideCaption));
+                        stored &= hasLocalCopy(messageObject);
+                    }
+                    if (!stored) {
+                        direct.prepare(items);
+                    }
+                    direct.prepare(next);
+                    updateForwardingState(LocaleController.getString(R.string.VortexPassingAsk));
+                    DirectCopy.Result result = direct.send(items, target, stored);
+                    if (result == DirectCopy.Result.SENT || result == DirectCopy.Result.SENT_WITHOUT_CAPTION) {
+                        for (DirectCopy.Item item : items) {
+                            if (result == DirectCopy.Result.SENT_WITHOUT_CAPTION) {
+                                sendTextSync(item.message, item.caption, targetDialogId, notify, scheduleDate, payStars);
+                            }
+                            onMessageSent();
+                        }
+                        continue;
+                    }
+                    if (result == DirectCopy.Result.REJECTED) {
+                        for (int i = 0; i < album.size(); i++) {
+                            onMessageSkipped();
+                        }
+                        continue;
+                    }
+                    if (!ensureTaskCanProceed(taskId, onComplete)) {
+                        return;
+                    }
                 }
 
-                ForwardGroupState groupState = consumeGroupState(messageObject, groupInfos);
-                if (!forwardSingleMessage(messageObject, targetDialogId, hideCaption, notify, scheduleDate, payStars, groupState)) {
-                    onMessageSkipped();
-                    continue;
+                ArrayList<MessageObject> pendingDownloads = collectPendingDownloads(album, fullAyuForwardsNeeded);
+                if (!pendingDownloads.isEmpty()) {
+                    updateLoadingState(LocaleController.getString(R.string.ForceForwardStatusWaitingDownloads));
+                    AyuSequentialUtils.loadDocumentsSync(currentAccount, pendingDownloads);
                 }
-                onMessageSent();
+                LongSparseArray<ForwardGroupInfo> groupInfos = new LongSparseArray<>();
+                prepareGroupState(album, groupInfos);
+                for (MessageObject messageObject : album) {
+                    if (!ensureTaskCanProceed(taskId, onComplete)) {
+                        return;
+                    }
+                    if (messageObject == null || messageObject.messageOwner == null) {
+                        onMessageSkipped();
+                        continue;
+                    }
+                    ForwardGroupState groupState = consumeGroupState(messageObject, groupInfos);
+                    if (!forwardSingleMessage(messageObject, targetDialogId, hideCaption, notify, scheduleDate, payStars, groupState)) {
+                        onMessageSkipped();
+                        continue;
+                    }
+                    onMessageSent();
+                }
             }
 
             finishRun(taskId, true, onComplete);
         } catch (Exception e) {
             FileLog.e(e);
             failRun(taskId, LocaleController.getString(R.string.ForceForwardFailed), onComplete);
+        } finally {
+            if (direct != null) {
+                direct.close();
+            }
         }
+    }
+
+    private static int endOfAlbum(ArrayList<MessageObject> messages, int from) {
+        MessageObject first = messages.get(from);
+        int to = from + 1;
+        if (first != null && first.getGroupId() != 0) {
+            while (to < messages.size() && messages.get(to) != null && messages.get(to).getGroupId() == first.getGroupId()) {
+                to++;
+            }
+        }
+        return to;
+    }
+
+    /** @return null for the kinds of chats that need more than a plain message */
+    private DirectCopy.Target directTarget(long dialogId, boolean notify, int scheduleDate, long payStars) {
+        if (payStars != 0 || quickReplyShortcut != null || quickReplyShortcutId != 0 || monoForumPeerId != 0 || suggestionParams != null
+                || DialogObject.isEncryptedDialog(dialogId)) {
+            return null;
+        }
+        MessagesController controller = MessagesController.getInstance(currentAccount);
+        DirectCopy.Target target = new DirectCopy.Target();
+        target.peer = controller.getInputPeer(dialogId);
+        if (target.peer == null || target.peer instanceof TLRPC.TL_inputPeerEmpty) {
+            return null;
+        }
+        TLRPC.ChatFull chatFull = DialogObject.isChatDialog(dialogId) ? controller.getChatFull(-dialogId) : null;
+        if (chatFull != null && chatFull.default_send_as != null) {
+            target.sendAs = controller.getInputPeer(chatFull.default_send_as);
+        }
+        if (replyToTopMessage != null && replyToTopMessage.getId() != 1) {
+            target.replyTo = SendMessagesHelper.getInstance(currentAccount).createReplyInput(target.peer, replyToTopMessage.getId(), replyToTopMessage.getId(), null);
+        }
+        target.silent = !notify || MessagesController.getNotificationsSettings(currentAccount).getBoolean("silent_" + dialogId, false);
+        target.scheduleDate = scheduleDate;
+        return target;
+    }
+
+    private boolean canSendDirectly(ArrayList<MessageObject> album, boolean fullAyuForwardsNeeded) {
+        for (MessageObject messageObject : album) {
+            if (!DirectCopy.canSend(messageObject) || !fullAyuForwardsNeeded && !AyuMessageUtils.isUnforwardable(messageObject)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private DirectCopy.Item directItem(MessageObject messageObject, boolean hideCaption) {
+        return new DirectCopy.Item(messageObject, hideCaption ? null : resolveMessageText(messageObject), hideCaption ? null : copyEntitiesOrNull(messageObject));
     }
 
     private boolean forwardSingleMessage(MessageObject messageObject, long targetDialogId, boolean hideCaption, boolean notify, int scheduleDate, long payStars, ForwardGroupState groupState) {

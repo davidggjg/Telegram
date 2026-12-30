@@ -129,4 +129,7 @@
     <string name="VortexSenderBanDeleteInfo">Ban %1$s and delete all messages of this sender from the group, for everyone? The messages cannot be restored.</string>
     <string name="VortexSenderBanInfo">Ban %1$s? You may not delete messages here, so they will stay.</string>
     <string name="VortexSenderFailed">The request failed.</string>
+    <string name="VortexPassingOn">Downloading and uploading at once: %1$d%%</string>
+    <string name="VortexPassingAsk">Direct transfer</string>
+    <string name="VortexPassingRefused">The server refused a direct transfer</string>
 </resources>
