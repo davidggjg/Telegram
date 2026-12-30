@@ -553,6 +553,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int nkbtn_vortexExport = 2153;
     private final static int nkbtn_vortexStats = 2154;
     private final static int nkbtn_vortexAutoSave = 2155;
+    private final static int nkbtn_vortexSender = 2156;
 
     public int shareAlertDebugMode = DEBUG_SHARE_ALERT_MODE_NORMAL;
     public boolean shareAlertDebugTopicsSlowMotion;
@@ -50540,6 +50541,10 @@ public class ChatActivity extends BaseFragment implements
                 presentFragment(new MessageDetailsActivity(selectedObject, selectedObjectGroup));
                 break;
             }
+            case nkbtn_vortexSender: {
+                com.vortexgram.MemberCheck.show(this, currentChat, selectedObject);
+                break;
+            }
             case nkbtn_view_history: {
                 // same as "search_from_user_id"
                 TLRPC.Peer peer = selectedObject.messageOwner.from_id;
@@ -52570,6 +52575,11 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
             boolean allowViewHistory = currentChat != null && chatMode == 0 && !currentChat.broadcast && !(threadMessageObjects != null && threadMessageObjects.contains(message));
+            if (allowViewHistory && com.vortexgram.MemberCheck.isAvailable(currentChat, message)) {
+                items.add(LocaleController.getString(R.string.VortexSender));
+                options.add(nkbtn_vortexSender);
+                icons.add(R.drawable.msg_user_search);
+            }
             if (allowViewHistory && NekoConfig.showViewHistory.Bool()) {
                 items.add(LocaleController.getString(R.string.ViewHistory));
                 options.add(nkbtn_view_history);
@@ -53070,6 +53080,11 @@ public class ChatActivity extends BaseFragment implements
                         icons.add(R.drawable.msg_clear);
                     }
                     boolean allowViewHistory = currentChat != null && chatMode == 0 && !currentChat.broadcast && !(threadMessageObjects != null && threadMessageObjects.contains(message));
+                    if (allowViewHistory && com.vortexgram.MemberCheck.isAvailable(currentChat, message)) {
+                        items.add(LocaleController.getString(R.string.VortexSender));
+                        options.add(nkbtn_vortexSender);
+                        icons.add(R.drawable.msg_user_search);
+                    }
                     if (allowViewHistory && NekoConfig.showViewHistory.Bool()) {
                         items.add(LocaleController.getString(R.string.ViewHistory));
                         options.add(nkbtn_view_history);

@@ -1200,4 +1200,22 @@
     <string name="VortexUpgraded">תאריך שדרוג לקבוצת-על</string>
     <string name="VortexJoined">תאריך ההצטרפות שלך</string>
     <string name="VortexCreatedJoined">%1$s, הצטרפת ב-%2$s</string>
+    <string name="VortexSender">בדיקת השולח</string>
+    <string name="VortexSenderNotMember">לא חבר בקבוצה.</string>
+    <string name="VortexSenderOpenGroup">בקבוצה הזאת אפשר לכתוב גם בלי להצטרף. כדי לשנות את זה: עריכת הקבוצה ← סוג הקבוצה ← מי יכול לשלוח הודעות ← רק חברים.</string>
+    <string name="VortexSenderMember">חבר בקבוצה.</string>
+    <string name="VortexSenderAdmin">מנהל בקבוצה.</string>
+    <string name="VortexSenderOwner">הבעלים של הקבוצה.</string>
+    <string name="VortexSenderBanned">חסום. אי אפשר לחזור לקבוצה או לכתוב בה.</string>
+    <string name="VortexSenderRestricted">חבר בקבוצה, עם הגבלות.</string>
+    <string name="VortexSenderRestrictedLeft">כבר לא בקבוצה, עם הגבלות.</string>
+    <string name="VortexSenderJoined">הצטרפות: %1$s</string>
+    <string name="VortexSenderSince">מאז: %1$s</string>
+    <string name="VortexSenderBannedBy">על ידי: %1$s</string>
+    <string name="VortexSenderChannel">ההודעה נשלחה בשם של ערוץ. חסימה חוסמת את הערוץ הזה, ולא את מי שכותב דרכו.</string>
+    <string name="VortexSenderAnonymous">מנהל שכותב בשם הקבוצה.</string>
+    <string name="VortexSenderBan">חסימה ומחיקה</string>
+    <string name="VortexSenderBanDeleteInfo">לחסום את %1$s ולמחוק את כל ההודעות מהשולח הזה בקבוצה, אצל כולם? אי אפשר לשחזר את ההודעות.</string>
+    <string name="VortexSenderBanInfo">לחסום את %1$s? אין לך הרשאה למחוק הודעות, ולכן הן יישארו.</string>
+    <string name="VortexSenderFailed">השרת לא ענה על הבקשה.</string>
 </resources>

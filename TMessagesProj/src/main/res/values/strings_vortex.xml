@@ -111,4 +111,22 @@
     <string name="VortexUpgraded">Became a supergroup</string>
     <string name="VortexJoined">The date you joined</string>
     <string name="VortexCreatedJoined">%1$s, you joined on %2$s</string>
+    <string name="VortexSender">Check the sender</string>
+    <string name="VortexSenderNotMember">Not a member of this group.</string>
+    <string name="VortexSenderOpenGroup">People can write in this group without joining. To change that: edit the group, Group Type, Who can send new messages, Only members.</string>
+    <string name="VortexSenderMember">A member of this group.</string>
+    <string name="VortexSenderAdmin">An admin of this group.</string>
+    <string name="VortexSenderOwner">The owner of this group.</string>
+    <string name="VortexSenderBanned">Banned. Cannot come back or write here.</string>
+    <string name="VortexSenderRestricted">A member of this group, with restrictions.</string>
+    <string name="VortexSenderRestrictedLeft">No longer in this group, with restrictions.</string>
+    <string name="VortexSenderJoined">Joined: %1$s</string>
+    <string name="VortexSenderSince">Since: %1$s</string>
+    <string name="VortexSenderBannedBy">By: %1$s</string>
+    <string name="VortexSenderChannel">Sent in the name of a channel. A ban concerns this channel, not the person who writes through it.</string>
+    <string name="VortexSenderAnonymous">An admin who writes in the name of the group.</string>
+    <string name="VortexSenderBan">Ban and delete</string>
+    <string name="VortexSenderBanDeleteInfo">Ban %1$s and delete all messages of this sender from the group, for everyone? The messages cannot be restored.</string>
+    <string name="VortexSenderBanInfo">Ban %1$s? You may not delete messages here, so they will stay.</string>
+    <string name="VortexSenderFailed">The request failed.</string>
 </resources>

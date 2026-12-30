@@ -1623,6 +1623,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
     private final static int OPTION_RESTRICT = 33;
     private final static int OPTION_REPORT_FALSE_POSITIVE = 34;
     private final static int OPTION_BAN = 35;
+    private final static int OPTION_VORTEX_SENDER = 2156;
 
     private boolean createMenu(View v) {
         return createMenu(v, 0, 0);
@@ -1835,6 +1836,12 @@ public void updateDrawState(@NonNull android.text.TextPaint ds) {
                 icons.add(R.drawable.msg_calls);
                 options.add(OPTION_CALL);
             }
+        }
+
+        if (com.vortexgram.MemberCheck.isAvailableInLog(currentChat, message)) {
+            items.add(getString(R.string.VortexSender));
+            icons.add(R.drawable.msg_user_search);
+            options.add(OPTION_VORTEX_SENDER);
         }
 
         boolean callbackSent = false;
@@ -2339,6 +2346,10 @@ public void updateDrawState(@NonNull android.text.TextPaint ds) {
                         reloadLastMessages();
                     });
                 }
+                break;
+            }
+            case OPTION_VORTEX_SENDER: {
+                com.vortexgram.MemberCheck.showFromLog(this, currentChat, selectedObject);
                 break;
             }
             case OPTION_BAN: {

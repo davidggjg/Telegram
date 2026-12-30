@@ -136,6 +136,11 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
     private boolean loadingUsers;
     private boolean firstLoaded;
 
+    // Telegram's own list stops after the first page, without saying that there are more.
+    private static final int VORTEX_PAGE = 200;
+    private int vortexNextOffset, vortexListVersion;
+    private boolean vortexLoadingMore, vortexEndReached;
+
     private LongSparseArray<TLRPC.GroupCallParticipant> ignoredUsers;
 
     private int permissionsSectionRow;
@@ -1459,7 +1464,10 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
 
                 @Override
                 public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-
+                    if (participantsEndRow != -1 && listView.getAdapter() == listViewAdapter && listView.getChildCount() > 0
+                            && listView.getChildAdapterPosition(listView.getChildAt(listView.getChildCount() - 1)) >= participantsEndRow - 20) {
+                        vortexLoadMore();
+                    }
                 }
             });
         }
@@ -2424,10 +2432,69 @@ public class ChatUsersActivity extends BaseFragment implements NotificationCente
         }
     }
 
+    private void vortexLoadMore() {
+        if (loadingUsers || !firstLoaded || vortexLoadingMore || vortexEndReached || isCommunity || !ChatObject.isChannel(currentChat)
+                || type != TYPE_USERS && type != TYPE_BANNED && type != TYPE_KICKED
+                || type == TYPE_USERS && info != null && info.participants_count <= VORTEX_PAGE
+                || type != TYPE_USERS && participants.size() < VORTEX_PAGE) {
+            return;
+        }
+        vortexLoadingMore = true;
+        final int version = vortexListVersion;
+        final TLRPC.TL_channels_getParticipants req = new TLRPC.TL_channels_getParticipants();
+        req.channel = getMessagesController().getInputChannel(chatId);
+        req.filter = type == TYPE_USERS ? new TLRPC.TL_channelParticipantsRecent()
+                : type == TYPE_BANNED ? new TLRPC.TL_channelParticipantsKicked() : new TLRPC.TL_channelParticipantsBanned();
+        req.filter.q = "";
+        req.offset = vortexNextOffset;
+        req.limit = VORTEX_PAGE;
+        int reqId = getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (version != vortexListVersion) {
+                return;
+            }
+            vortexLoadingMore = false;
+            if (!(response instanceof TLRPC.TL_channels_channelParticipants)) {
+                // Tried again on the next scroll, unless the server does not give more.
+                vortexEndReached = error != null && error.code == 400;
+                return;
+            }
+            final TLRPC.TL_channels_channelParticipants res = (TLRPC.TL_channels_channelParticipants) response;
+            vortexEndReached = res.participants.isEmpty();
+            vortexNextOffset += VORTEX_PAGE;
+            getMessagesController().putUsers(res.users, false);
+            getMessagesController().putChats(res.chats, false);
+            boolean added = false;
+            for (TLRPC.ChannelParticipant participant : res.participants) {
+                final long peerId = MessageObject.getPeerId(participant.peer);
+                if (participantsMap.get(peerId) != null || type == TYPE_USERS && (contactsMap.get(peerId) != null || botsMap.get(peerId) != null)
+                        || peerId == getUserConfig().getClientUserId()
+                        || ignoredUsers != null && ignoredUsers.indexOfKey(peerId) >= 0
+                        || selectType == SELECT_TYPE_ADMIN && peerId > 0 && UserObject.isDeleted(getMessagesController().getUser(peerId))) {
+                    continue;
+                }
+                participants.add(participant);
+                participantsMap.put(peerId, participant);
+                added = true;
+            }
+            if (added) {
+                updateRows();
+                if (listViewAdapter != null) {
+                    listViewAdapter.notifyDataSetChanged();
+                }
+            } else {
+                vortexLoadMore();
+            }
+        }));
+        getConnectionsManager().bindRequestToGuid(reqId, classGuid);
+    }
+
     private void loadChatParticipants(int offset, int count) {
         if (loadingUsers) {
             return;
         }
+        vortexListVersion++;
+        vortexNextOffset = VORTEX_PAGE;
+        vortexLoadingMore = vortexEndReached = false;
         contactsEndReached = false;
         botsEndReached = false;
         loadChatParticipants(offset, count, true);
