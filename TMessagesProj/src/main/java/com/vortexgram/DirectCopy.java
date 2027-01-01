@@ -86,7 +86,7 @@ public final class DirectCopy {
         REJECTED
     }
 
-    private static final class Failure extends Exception {
+    static final class Failure extends Exception {
         final String error;
 
         Failure(String error) {
@@ -113,6 +113,7 @@ public final class DirectCopy {
 
     private final int account;
     private final Control control;
+    private final boolean counted;
     private final Semaphore window = new Semaphore(WINDOW);
     private final ExecutorService workers = Executors.newFixedThreadPool(FILES_AT_ONCE);
     private final HashMap<MessageObject, Future<TLRPC.InputMedia>> prepared = new HashMap<>();
@@ -121,10 +122,18 @@ public final class DirectCopy {
     private volatile boolean closed;
 
     public DirectCopy(int account, Control control) {
+        this(account, control, true);
+    }
+
+    /** @param counted whether files may pass through this phone, which has to stay awake for that */
+    DirectCopy(int account, Control control, boolean counted) {
         this.account = account;
         this.control = control;
-        RUNNING.incrementAndGet();
-        TransferService.poke();
+        this.counted = counted;
+        if (counted) {
+            RUNNING.incrementAndGet();
+            TransferService.poke();
+        }
     }
 
     /** Whether files are being sent on, for the service that keeps the app awake. */
@@ -136,7 +145,9 @@ public final class DirectCopy {
         if (!closed) {
             closed = true;
             workers.shutdownNow();
-            RUNNING.decrementAndGet();
+            if (counted) {
+                RUNNING.decrementAndGet();
+            }
         }
     }
 
@@ -336,7 +347,7 @@ public final class DirectCopy {
         }
     }
 
-    private static TLRPC.InputMedia ofPhoto(TLRPC.Photo photo) {
+    static TLRPC.InputMedia ofPhoto(TLRPC.Photo photo) {
         TLRPC.TL_inputMediaPhoto media = new TLRPC.TL_inputMediaPhoto();
         media.id = new TLRPC.TL_inputPhoto();
         media.id.id = photo.id;
@@ -345,7 +356,7 @@ public final class DirectCopy {
         return media;
     }
 
-    private static TLRPC.InputMedia ofDocument(TLRPC.Document document) {
+    static TLRPC.InputMedia ofDocument(TLRPC.Document document) {
         TLRPC.TL_inputMediaDocument media = new TLRPC.TL_inputMediaDocument();
         media.id = new TLRPC.TL_inputDocument();
         media.id.id = document.id;
@@ -391,7 +402,7 @@ public final class DirectCopy {
         }
     }
 
-    private static TLObject request(List<Item> items, ArrayList<TLRPC.InputMedia> media, Target target, boolean captions) {
+    static TLObject request(List<Item> items, ArrayList<TLRPC.InputMedia> media, Target target, boolean captions) {
         for (int a = 0; a < items.size(); a++) {
             media.get(a).spoiler = items.get(a).message.hasMediaSpoilers();
         }
@@ -567,7 +578,7 @@ public final class DirectCopy {
     }
 
     /** Loads the message again, with a new reference to its file. */
-    private void refresh(MessageObject message) throws Failure, InterruptedException {
+    void refresh(MessageObject message) throws Failure, InterruptedException {
         TLObject req;
         long dialogId = message.getDialogId();
         TLRPC.Chat chat = dialogId < 0 ? MessagesController.getInstance(account).getChat(-dialogId) : null;
@@ -826,7 +837,7 @@ public final class DirectCopy {
 
     // Requests
 
-    private interface Reader {
+    interface Reader {
         void read(TLObject response);
     }
 
@@ -845,12 +856,12 @@ public final class DirectCopy {
     }
 
     /** Nothing was sent when the server asks to wait, so the same request can go again. */
-    private TLObject call(TLObject req, boolean sends) throws Failure, InterruptedException {
+    TLObject call(TLObject req, boolean sends) throws Failure, InterruptedException {
         return call(req, sends, null);
     }
 
     /** @param first sees the answer as it came: the updates in it are taken out when they are processed */
-    private TLObject call(TLObject req, boolean sends, Reader first) throws Failure, InterruptedException {
+    TLObject call(TLObject req, boolean sends, Reader first) throws Failure, InterruptedException {
         for (int attempt = 0; ; attempt++) {
             try {
                 return callOnce(req, sends, first);

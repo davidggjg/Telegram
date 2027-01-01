@@ -3352,7 +3352,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private boolean checkDateMotionEvent(MotionEvent event) {
-        if (!currentMessageObject.isImportedForward() && !NaConfig.INSTANCE.getShowTimeHint().Bool()) {
+        boolean onlyEdits = !currentMessageObject.isImportedForward() && !NaConfig.INSTANCE.getShowTimeHint().Bool();
+        if (onlyEdits && (currentMessageObject.messageOwner.flags & TLRPC.MESSAGE_FLAG_EDITED) == 0) {
             return false;
         }
         int x = (int) getEventX(event);
@@ -3360,7 +3361,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
         boolean result = false;
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
-            if (x >= drawTimeX && x <= drawTimeX + timeWidth && y >= drawTimeY && y <= drawTimeY + dp(20)) {
+            if (x >= drawTimeX && x <= drawTimeX + timeWidth && y >= drawTimeY && y <= drawTimeY + dp(20)
+                    && (!onlyEdits || com.vortexgram.StoredEdits.canOpenFromTime(currentMessageObject))) {
                 timePressed = true;
                 result = true;
                 invalidate();

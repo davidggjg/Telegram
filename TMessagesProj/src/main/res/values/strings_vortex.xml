@@ -132,4 +132,6 @@
     <string name="VortexPassingOn">Downloading and uploading at once: %1$d%%</string>
     <string name="VortexPassingAsk">Direct transfer</string>
     <string name="VortexPassingRefused">The server refused a direct transfer</string>
+    <string name="VortexChatId">Chat ID: %1$s</string>
+    <string name="VortexChatIdCopied">%1$s copied</string>
 </resources>

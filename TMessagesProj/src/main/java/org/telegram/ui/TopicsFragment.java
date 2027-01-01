@@ -196,6 +196,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private static final int add_member_id = 2;
     private static final int create_topic_id = 3;
     private static final int pin_id = 4;
+    private static final int chat_id_id = 2157;
     private static final int unpin_id = 5;
     private static final int mute_id = 6;
     private static final int delete_id = 7;
@@ -619,6 +620,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 }
                 TLRPC.TL_forumTopic topic;
                 switch (id) {
+                    case chat_id_id:
+                        com.vortexgram.ChatIds.copy(TopicsFragment.this, null, getMessagesController().getChat(chatId));
+                        break;
                     case toggle_id:
                         getMessagesController().getTopicsController().toggleViewForumAsMessages(chatId, true);
                         finishDialogRightSlidingPreviewOnTransitionEnd = true;
@@ -839,6 +843,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         other = menu.addItem(0, R.drawable.ic_ab_other, themeDelegate);
         other.setContentDescription(getString(R.string.AccDescrMoreOptions));
         other.addSubItem(toggle_id, R.drawable.msg_discussion, getString(R.string.TopicViewAsMessages));
+        final TLRPC.Chat idChat = getMessagesController().getChat(chatId);
+        if (idChat != null) {
+            other.addSubItem(chat_id_id, R.drawable.msg_copy, com.vortexgram.ChatIds.menuText(null, idChat));
+        }
         addMemberSubMenu = other.addSubItem(add_member_id, R.drawable.msg_addcontact, getString(R.string.AddMember));
         boostGroupSubmenu = other.addSubItem(boost_group_id, 0, new RLottieDrawable(R.raw.boosts, AndroidUtilities.dp(24), AndroidUtilities.dp(24)), getString(R.string.BoostingBoostGroupMenu), true, false);
         createTopicSubmenu = other.addSubItem(create_topic_id, R.drawable.msg_topic_create, getString(R.string.CreateTopic));

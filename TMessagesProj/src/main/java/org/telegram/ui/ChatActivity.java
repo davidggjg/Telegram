@@ -159,6 +159,7 @@ import com.exteragram.messenger.feed.FeedChannelActions;
 import com.exteragram.messenger.feed.FeedController;
 import com.exteragram.messenger.feed.FeedMessageUtils;
 import com.exteragram.messenger.utils.chats.WidePosts;
+import com.vortexgram.StoredEdits;
 import com.radolyn.ayugram.AyuConstants;
 import com.radolyn.ayugram.AyuUtils;
 import com.radolyn.ayugram.messages.AyuMessagesController;
@@ -554,6 +555,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int nkbtn_vortexStats = 2154;
     private final static int nkbtn_vortexAutoSave = 2155;
     private final static int nkbtn_vortexSender = 2156;
+    private final static int nkbtn_vortexChatId = 2157;
 
     public int shareAlertDebugMode = DEBUG_SHARE_ALERT_MODE_NORMAL;
     public boolean shareAlertDebugTopicsSlowMotion;
@@ -5473,6 +5475,9 @@ public class ChatActivity extends BaseFragment implements
                 if ((currentUser != null || currentChat != null && !com.vortexgram.LeftChats.isGone(currentChat)) && (threadMessageId == 0 || isTopic)) {
                     headerItem.lazilyAddSubItem(nkbtn_vortexReload, R.drawable.msg_retry, getString(R.string.VortexReload));
                 }
+            }
+            if (chatMode == MODE_DEFAULT && (currentChat != null || currentUser != null)) {
+                headerItem.lazilyAddSubItem(nkbtn_vortexChatId, R.drawable.msg_copy, com.vortexgram.ChatIds.menuText(currentUser, currentChat));
             }
             boolean allowShowPinned;
             if (currentChat != null) {
@@ -35294,12 +35299,10 @@ public class ChatActivity extends BaseFragment implements
 
             // AyuMoments menu start
             if (NaConfig.INSTANCE.getEnableSaveEditsHistory().Bool()
-                    && message.messageOwner.from_id != null
-                    && message.messageOwner.from_id.user_id != getAccountInstance().getUserConfig().getClientUserId()
                     && !(AyuMessageUtils.isExpiredDocument(message) && (message.messageOwner.media.voice || message.messageOwner.media.round))
-                    && AyuMessagesController.getInstance().hasAnyRevisions(getAccountInstance().getUserConfig().getClientUserId(), dialog_id, message.messageOwner.id)
+                    && StoredEdits.has(message)
             ) {
-                int idx = options.isEmpty() ? 0 : options.size() - 1;
+                int idx = 0;
                 items.add(idx, getString(R.string.EditsHistoryMenuText));
                 options.add(idx, AyuConstants.OPTION_HISTORY);
                 icons.add(idx, R.drawable.msg_log);
@@ -44673,6 +44676,10 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void didPressTime(ChatMessageCell cell) {
+            if (StoredEdits.canOpenFromTime(cell.getMessageObject())) {
+                presentFragment(new AyuMessageHistory(cell.getMessageObject()));
+                return;
+            }
             if (!cell.getMessageObject().isImportedForward() && NaConfig.INSTANCE.getShowTimeHint().Bool()) {
                 showTimeHint(cell);
                 return;
@@ -50258,6 +50265,8 @@ public class ChatActivity extends BaseFragment implements
             BulletinFactory.of(this).createSimpleBulletin(on ? R.raw.ic_download : R.raw.ic_delete, getString(on ? R.string.VortexAutoSaveIsOn : R.string.VortexAutoSaveIsOff)).show();
         } else if (id == nkbtn_vortexExport) {
             com.vortexgram.ChatExport.start(this, dialog_id);
+        } else if (id == nkbtn_vortexChatId) {
+            com.vortexgram.ChatIds.copy(this, currentUser, currentChat);
         } else if (id == nkbtn_vortexStats) {
             com.vortexgram.ChatStats.show(this, dialog_id);
         } else if (id == nkbtn_vortexRemoveChat) {

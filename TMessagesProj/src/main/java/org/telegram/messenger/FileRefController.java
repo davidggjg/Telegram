@@ -13,6 +13,7 @@ import org.telegram.tgnet.tl.TL_ephemeral;
 import org.telegram.tgnet.tl.TL_iv;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Stories.StoriesController;
 
 import java.util.ArrayList;
@@ -138,6 +139,8 @@ public class FileRefController extends BaseController {
         } else if (parentObject instanceof TLRPC.StickerSetCovered) {
             TLRPC.StickerSetCovered stickerSet = (TLRPC.StickerSetCovered) parentObject;
             return "set" + stickerSet.set.id;
+        } else if (parentObject instanceof TLRPC.Document) {
+            return "document" + ((TLRPC.Document) parentObject).id;
         } else if (parentObject instanceof TLRPC.InputStickerSet) {
             TLRPC.InputStickerSet inputStickerSet = (TLRPC.InputStickerSet) parentObject;
             return "set" + inputStickerSet.id;
@@ -411,6 +414,12 @@ public class FileRefController extends BaseController {
             MessageObject messageObject = (MessageObject) parentObject;
             if (messageObject.getRealId() < 0 && messageObject.messageOwner != null && messageObject.messageOwner.media != null && messageObject.messageOwner.media.webpage != null) {
                 parentObject = messageObject.messageOwner.media.webpage;
+            }
+        }
+        if (parentObject instanceof TLRPC.Document && !MessageObject.isAnimatedEmoji((TLRPC.Document) parentObject)) {
+            TLRPC.InputStickerSet stickerSet = MessageObject.getInputStickerSet((TLRPC.Document) parentObject);
+            if (stickerSet instanceof TLRPC.TL_inputStickerSetID || stickerSet instanceof TLRPC.TL_inputStickerSetShortName) {
+                parentObject = stickerSet;
             }
         }
         String parentKey = getKeyForParentObject(parentObject);
@@ -720,6 +729,17 @@ public class FileRefController extends BaseController {
             TLRPC.TL_messages_getStickerSet req = new TLRPC.TL_messages_getStickerSet();
             req.stickerset = (TLRPC.InputStickerSet) parentObject;
             getConnectionsManager().sendRequest(req, (response, error) -> onRequestComplete(locationKey, parentKey, response, error, true, false));
+        } else if (parentObject instanceof TLRPC.Document && MessageObject.isAnimatedEmoji((TLRPC.Document) parentObject)) {
+            // Without this the file of a premium emoji could never be loaded again once its stored reference expired
+            byte[] expired = args[1] instanceof FileLoadOperation && ((FileLoadOperation) args[1]).location != null ? ((FileLoadOperation) args[1]).location.file_reference : null;
+            long documentId = ((TLRPC.Document) parentObject).id;
+            AndroidUtilities.runOnUIThread(() -> AnimatedEmojiDrawable.getDocumentFetcher(currentAccount).renewDocument(documentId, document -> Utilities.stageQueue.postRunnable(() -> {
+                Vector<TLRPC.Document> response = new Vector<>(TLRPC.Document::TLdeserialize);
+                if (document != null && !isSameReference(expired, document.file_reference)) {
+                    response.objects.add(document);
+                }
+                onRequestComplete(locationKey, parentKey, response, null, true, false);
+            })));
         } else {
             sendErrorToObject(args, 0);
         }
@@ -1343,7 +1363,9 @@ public class FileRefController extends BaseController {
                 if (!vector.objects.isEmpty()) {
                     for (int i = 0, size10 = vector.objects.size(); i < size10; i++) {
                         Object object = vector.objects.get(i);
-                        if (object instanceof TLRPC.TL_transcriptionModel) { // [DICTATION]
+                        if (object instanceof TLRPC.Document) {
+                            result = getFileReference((TLRPC.Document) object, null, requester.location, needReplacement, locationReplacement);
+                        } else if (object instanceof TLRPC.TL_transcriptionModel) { // [DICTATION]
                             result = getFileReference(((TLRPC.TL_transcriptionModel) object).document, null, requester.location, needReplacement, locationReplacement);
                         } else if (object instanceof TLRPC.User) {
                             TLRPC.User user = (TLRPC.User) object;
@@ -1693,7 +1715,9 @@ public class FileRefController extends BaseController {
             if (!vector.objects.isEmpty()) {
                 for (int i = 0, size10 = vector.objects.size(); i < size10; i++) {
                     Object object = vector.objects.get(i);
-                    if (object instanceof TLRPC.TL_transcriptionModel) { // [DICTATION]
+                    if (object instanceof TLRPC.Document) {
+                        result = getFileReference((TLRPC.Document) object, null, location, needReplacement, locationReplacement);
+                    } else if (object instanceof TLRPC.TL_transcriptionModel) { // [DICTATION]
                         result = getFileReference(((TLRPC.TL_transcriptionModel) object).document, null, location, needReplacement, locationReplacement);
                     } else if (object instanceof TLRPC.User) {
                         TLRPC.User user = (TLRPC.User) object;

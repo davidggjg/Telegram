@@ -177,7 +177,7 @@
     <string name="AyuSaveExclusionsPublicChannels">ערוצים ציבוריים</string>
     <string name="AyuSaveExclusionsAlways">לשמור תמיד</string>
     <string name="AyuSaveExclusionsNever">לא לשמור אף פעם</string>
-    <string name="EditsHistoryMenuText">היסטוריית עריכות</string>
+    <string name="EditsHistoryMenuText">מה היה לפני העריכה</string>
     <string name="DeleteKeepLocally">שמירה במכשיר</string>
     <string name="CustomDeletedMark">סימון מחיקה מותאם אישית</string>
     <string name="HidePremiumSection">הסתרת פרימיום בהגדרות</string>
@@ -1221,4 +1221,6 @@
     <string name="VortexPassingOn">מוריד ומעלה במקביל: %1$d%%</string>
     <string name="VortexPassingAsk">העברה ישירה</string>
     <string name="VortexPassingRefused">השרת סירב להעברה ישירה</string>
+    <string name="VortexChatId">ה־ID של הצ\'אט: %1$s</string>
+    <string name="VortexChatIdCopied">ה־ID הועתק: %1$s</string>
 </resources>

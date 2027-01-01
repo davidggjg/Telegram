@@ -2327,6 +2327,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return 0;
         }
         if (!hasAyuForwardMessages(messages)) {
+            if (forwardFromMyName && !hideCaption && payStars <= 0 && monoForumPeerId == 0 && suggestionParams == null && scheduleRepeatPeriod == 0
+                    && com.vortexgram.PremiumEmojiForward.applies(currentAccount, messages, peer)) {
+                com.vortexgram.PremiumEmojiForward.forward(currentAccount, messages, peer, replyToTopMsg, notify, scheduleDate,
+                        part -> sendMessageInternal(part, peer, true, false, notify, scheduleDate, 0, replyToTopMsg, video_timestamp, payStars, 0, null));
+                return 0;
+            }
             return sendMessageInternal(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTopMsg, video_timestamp, payStars, monoForumPeerId, suggestionParams);
         }
         ArrayList<Boolean> ayuForwardModes = new ArrayList<>();

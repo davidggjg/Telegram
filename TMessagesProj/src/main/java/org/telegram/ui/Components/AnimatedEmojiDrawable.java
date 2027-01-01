@@ -41,6 +41,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
@@ -262,39 +263,43 @@ public class AnimatedEmojiDrawable extends Drawable {
         private void loadFromDatabase(ArrayList<Long> emojiToLoad) {
             MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
             SQLiteDatabase database = messagesStorage.getDatabase();
-            if (database == null) {
-                return;
-            }
+            ArrayList<Object> documents = new ArrayList<>();
+            HashSet<Long> loadFromServerIds = new HashSet<>(emojiToLoad);
+            SQLiteCursor cursor = null;
             try {
-                String idsStr = TextUtils.join(",", emojiToLoad);
-                SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM animated_emoji WHERE document_id IN (%s)", idsStr));
-                ArrayList<Object> documents = new ArrayList<>();
-                HashSet<Long> loadFromServerIds = new HashSet<>(emojiToLoad);
-                while (cursor.next()) {
-                    NativeByteBuffer byteBuffer = cursor.byteBufferValue(0);
-                    try {
-                        TLRPC.Document document = TLRPC.Document.TLdeserialize(byteBuffer, byteBuffer.readInt32(true), true);
-                        if (document != null && document.id != 0) {
-                            documents.add(document);
-                            loadFromServerIds.remove(document.id);
+                if (database != null) {
+                    String idsStr = TextUtils.join(",", emojiToLoad);
+                    cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM animated_emoji WHERE document_id IN (%s)", idsStr));
+                    while (cursor.next()) {
+                        NativeByteBuffer byteBuffer = cursor.byteBufferValue(0);
+                        try {
+                            TLRPC.Document document = TLRPC.Document.TLdeserialize(byteBuffer, byteBuffer.readInt32(true), true);
+                            if (document != null && document.id != 0 && !(document instanceof TLRPC.TL_documentEmpty)) {
+                                documents.add(document);
+                                loadFromServerIds.remove(document.id);
+                            }
+                        } catch (Exception e) {
+                            FileLog.e(e);
                         }
-                    } catch (Exception e) {
-                        FileLog.e(e);
+                        if (byteBuffer != null) {
+                            byteBuffer.reuse();
+                        }
                     }
-                    if (byteBuffer != null) {
-                        byteBuffer.reuse();
-                    }
-                }
-
-                processDatabaseResult(documents, loadFromServerIds);
-                cursor.dispose();
-
-                if (uiDbCallback != null) {
-                    uiDbCallback.run();
-                    uiDbCallback = null;
                 }
             } catch (SQLiteException e) {
                 messagesStorage.checkSQLException(e);
+            } finally {
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+            }
+
+            // whatever the database could not give is asked from the server, otherwise it would be waited for forever
+            processDatabaseResult(documents, loadFromServerIds);
+
+            if (uiDbCallback != null) {
+                uiDbCallback.run();
+                uiDbCallback = null;
             }
         }
 
@@ -313,36 +318,128 @@ public class AnimatedEmojiDrawable extends Drawable {
             }
         }
 
+        private static final int SERVER_BATCH = 100;
+        // before asking again: an error must not leave the emoji waiting until the app restarts,
+        // and an emoji that no longer exists must not be asked for without a pause
+        private static final int[] RETRY_DELAYS = {2_000, 5_000, 15_000, 60_000, 300_000, 600_000};
+
+        private static int retryDelay(int attempt) {
+            return RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+        }
+
         private void loadFromServer(ArrayList<Long> loadFromServerIds) {
-            final TLRPC.TL_messages_getCustomEmojiDocuments req = new TLRPC.TL_messages_getCustomEmojiDocuments();
-            req.document_id = loadFromServerIds;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> AndroidUtilities.runOnUIThread(() -> {
-                HashSet<Long> loadedFromServer = new HashSet<>(loadFromServerIds);
-                if (res instanceof Vector) {
-                    ArrayList<Object> objects = ((Vector) res).objects;
-                    putToStorage(objects);
-                    processDocuments(objects);
-                    for (int i = 0; i < objects.size(); i++) {
-                        if (objects.get(i) instanceof TLRPC.Document) {
-                            TLRPC.Document document = (TLRPC.Document) objects.get(i);
-                            loadedFromServer.remove(document.id);
+            loadFromServer(loadFromServerIds, 0);
+        }
+
+        private void loadFromServer(ArrayList<Long> loadFromServerIds, int attempt) {
+            for (int from = 0; from < loadFromServerIds.size(); from += SERVER_BATCH) {
+                final ArrayList<Long> ids = new ArrayList<>(loadFromServerIds.subList(from, Math.min(loadFromServerIds.size(), from + SERVER_BATCH)));
+                requestDocuments(ids, objects -> {
+                    final HashSet<Long> missing = new HashSet<>(ids);
+                    if (objects != null) {
+                        processDocuments(objects);
+                        for (int i = 0; i < objects.size(); i++) {
+                            if (objects.get(i) instanceof TLRPC.Document) {
+                                missing.remove(((TLRPC.Document) objects.get(i)).id);
+                            }
                         }
                     }
-
-                    if (!loadedFromServer.isEmpty()) {
-                        loadFromServer(new ArrayList<>(loadedFromServer));
+                    if (!missing.isEmpty()) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            final ArrayList<Long> stillMissing = new ArrayList<>();
+                            for (Long id : missing) {
+                                if (loadingDocuments != null && loadingDocuments.containsKey(id)) {
+                                    stillMissing.add(id);
+                                }
+                            }
+                            loadFromServer(stillMissing, attempt + 1);
+                        }, retryDelay(attempt));
                     }
+                });
+            }
+        }
+
+        /** The answer comes on the UI thread, null after an error. */
+        private void requestDocuments(ArrayList<Long> ids, Utilities.Callback<ArrayList<Object>> onDone) {
+            final TLRPC.TL_messages_getCustomEmojiDocuments req = new TLRPC.TL_messages_getCustomEmojiDocuments();
+            req.document_id = ids;
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> AndroidUtilities.runOnUIThread(() -> {
+                ArrayList<Object> objects = null;
+                if (res instanceof Vector) {
+                    objects = ((Vector) res).objects;
+                    putToStorage(objects);
                 }
+                onDone.run(objects);
             })));
+        }
+
+        private HashMap<Long, ArrayList<Utilities.Callback<TLRPC.Document>>> renewals;
+
+        /**
+         * The file reference of a stored emoji expires, and only this request gives a new one. Many emoji
+         * of one screen expire together, so they are asked for together. Call from any thread; the answer
+         * comes on the UI thread, null if the server gave none.
+         */
+        public void renewDocument(long id, Utilities.Callback<TLRPC.Document> onDone) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (renewals == null) {
+                    renewals = new HashMap<>();
+                    AndroidUtilities.runOnUIThread(() -> {
+                        final HashMap<Long, ArrayList<Utilities.Callback<TLRPC.Document>>> waiting = renewals;
+                        renewals = null;
+                        final ArrayList<Long> all = new ArrayList<>(waiting.keySet());
+                        for (int from = 0; from < all.size(); from += SERVER_BATCH) {
+                            final ArrayList<Long> ids = new ArrayList<>(all.subList(from, Math.min(all.size(), from + SERVER_BATCH)));
+                            requestDocuments(ids, objects -> {
+                                final HashMap<Long, TLRPC.Document> renewed = new HashMap<>();
+                                if (objects != null) {
+                                    for (Object object : objects) {
+                                        if (object instanceof TLRPC.Document && !(object instanceof TLRPC.TL_documentEmpty)) {
+                                            final TLRPC.Document document = (TLRPC.Document) object;
+                                            renewed.put(document.id, document);
+                                            updateReference(document);
+                                        }
+                                    }
+                                }
+                                for (Long documentId : ids) {
+                                    for (Utilities.Callback<TLRPC.Document> callback : waiting.get(documentId)) {
+                                        callback.run(renewed.get(documentId));
+                                    }
+                                }
+                            });
+                        }
+                    }, 100);
+                }
+                ArrayList<Utilities.Callback<TLRPC.Document>> callbacks = renewals.get(id);
+                if (callbacks == null) {
+                    renewals.put(id, callbacks = new ArrayList<>());
+                }
+                callbacks.add(onDone);
+            });
+        }
+
+        // drawables on the screen hold the old object, so it gets the new reference as well
+        private void updateReference(TLRPC.Document document) {
+            synchronized (this) {
+                final TLRPC.Document old = emojiDocumentsCache == null ? null : emojiDocumentsCache.get(document.id);
+                if (old != null) {
+                    old.access_hash = document.access_hash;
+                    old.file_reference = document.file_reference;
+                }
+            }
+            putDocument(document);
         }
 
         private void putToStorage(ArrayList<Object> objects) {
             MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
                 SQLiteDatabase database = MessagesStorage.getInstance(currentAccount).getDatabase();
+                if (database == null) {
+                    return;
+                }
                 try {
                     SQLitePreparedStatement state = database.executeFast("REPLACE INTO animated_emoji VALUES(?, ?)");
                     for (int i = 0; i < objects.size(); i++) {
-                        if (objects.get(i) instanceof TLRPC.Document) {
+                        if (objects.get(i) instanceof TLRPC.Document && !(objects.get(i) instanceof TLRPC.TL_documentEmpty)) {
                             TLRPC.Document document = (TLRPC.Document) objects.get(i);
                             NativeByteBuffer data = null;
                             try {
@@ -577,6 +674,8 @@ public class AnimatedEmojiDrawable extends Drawable {
             };
             imageReceiver.setCurrentAccount(currentAccount);
             imageReceiver.setAllowLoadingOnAttachedOnly(true);
+            // a few kilobytes each: they must not wait behind a download of a whole chat
+            imageReceiver.setFileLoadingPriority(FileLoader.PRIORITY_HIGH);
             if (cacheType == CACHE_TYPE_RENDERING_VIDEO) {
                 imageReceiver.ignoreNotifications = true;
             }
@@ -593,6 +692,7 @@ public class AnimatedEmojiDrawable extends Drawable {
             return;
         }
         imageReceiverEmojiThumb = false;
+        updateLiteModeValues(); // otherwise emoji made before the first answer from the server stay still
         createImageReceiver();
         if (colorFilterToSet != null && canOverrideColor()) {
             imageReceiver.setColorFilter(colorFilterToSet);
@@ -1553,13 +1653,13 @@ public class AnimatedEmojiDrawable extends Drawable {
         updateLiteModeValues();
         for (int i = 0; i < globalEmojiCache.size(); i++) {
             LongSparseArray<AnimatedEmojiDrawable> map = globalEmojiCache.valueAt(i);
-            for (int j = 0; j < map.size(); j++) {
-                long documentId = map.keyAt(j);
-                AnimatedEmojiDrawable animatedEmojiDrawable = map.get(documentId);
-                if (animatedEmojiDrawable != null && animatedEmojiDrawable.attached) {
+            for (int j = map.size() - 1; j >= 0; j--) {
+                // also those off the screen: a message that is scrolled back keeps the same drawable
+                AnimatedEmojiDrawable animatedEmojiDrawable = map.valueAt(j);
+                if (animatedEmojiDrawable != null) {
                     animatedEmojiDrawable.initDocument(true);
                 } else {
-                    map.remove(documentId);
+                    map.removeAt(j);
                 }
             }
         }

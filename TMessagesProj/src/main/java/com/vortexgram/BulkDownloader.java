@@ -515,7 +515,7 @@ public final class BulkDownloader {
             }
             item.attempts++;
             active.add(item);
-            int priority = ahead ? FileLoader.PRIORITY_LOW : FileLoader.PRIORITY_NORMAL_UP;
+            int priority = ahead ? FileLoader.PRIORITY_LOW : FileLoader.PRIORITY_BULK;
             if (ahead && !loader.isLoadingFile(item.fileName)) {
                 QUIET.add(item.fileName);
             }

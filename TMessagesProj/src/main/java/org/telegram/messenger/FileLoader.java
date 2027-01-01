@@ -40,6 +40,8 @@ public class FileLoader extends BaseController {
     public static final int PRIORITY_NORMAL_UP = 2;
     public static final int PRIORITY_NORMAL = 1;
     public static final int PRIORITY_LOW = 0;
+    /** A download of a whole chat: behind everything the screen needs, but not paused by it as PRIORITY_LOW is. */
+    public static final int PRIORITY_BULK = 5;
 
     private int priorityIncreasePointer;
 
@@ -117,6 +119,8 @@ public class FileLoader extends BaseController {
             return FileLoaderPriorityQueue.PRIORITY_VALUE_NORMAL + priorityIncreasePointer;
         } else if (priorityType == PRIORITY_NORMAL) {
             return FileLoaderPriorityQueue.PRIORITY_VALUE_NORMAL;
+        } else if (priorityType == PRIORITY_BULK) {
+            return FileLoaderPriorityQueue.PRIORITY_VALUE_LOW + 1;
         } else {
             return 0;
         }

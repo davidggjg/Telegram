@@ -196,6 +196,16 @@ public class JoinGroupAlert extends BottomSheet {
         }
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 10, 0, 10, hasAbout ? 0 : 20));
 
+        final TLRPC.Chat knownChat = chatInvite != null ? chatInvite.chat : currentChat;
+        if (knownChat != null) {
+            TextView idTextView = new TextView(context);
+            idTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            ThemeBind.textColor(idTextView, Theme.key_dialogTextGray3, resourcesProvider);
+            idTextView.setText(com.vortexgram.ChatIds.menuText(null, knownChat));
+            idTextView.setTextIsSelectable(true);
+            linearLayout.addView(idTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 10, hasAbout ? 4 : -16, 10, hasAbout ? 0 : 20));
+        }
+
         if (hasAbout) {
             TextView aboutTextView = new TextView(context);
             aboutTextView.setGravity(Gravity.CENTER);

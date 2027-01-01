@@ -90,6 +90,7 @@ import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.helpers.MessageHelper;
 import xyz.nextalone.nagram.NaConfig;
 import xyz.nextalone.nagram.helper.LocalFolderHelper;
+import com.vortexgram.StoredEdits;
 import com.radolyn.ayugram.AyuConstants;
 import com.radolyn.ayugram.messages.AyuMessagesController;
 import com.radolyn.ayugram.messages.AyuSavePreferences;
@@ -5428,6 +5429,7 @@ public class MessagesStorage extends BaseController {
                         return;
                     }
                 }
+                StoredEdits.forget(database, did);
                 if (DialogObject.isEncryptedDialog(did) || messagesOnly == 2) {
                     cursor = database.queryFinalized("SELECT data FROM messages_v2 WHERE uid = " + did);
                     ArrayList<File> filesToDelete = new ArrayList<>();
@@ -12623,6 +12625,7 @@ public class MessagesStorage extends BaseController {
                 cursor.dispose();
                 cursor = null;
 
+                StoredEdits.beforeReset(database, did);
                 database.executeFast("DELETE FROM chat_pinned_count WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM chat_pinned_v2 WHERE uid = " + did).stepThis().dispose();
                 database.executeFast("DELETE FROM messages_v2 WHERE uid = " + did).stepThis().dispose();
@@ -17206,6 +17209,7 @@ public class MessagesStorage extends BaseController {
                         cursor.dispose();
                     }
                 }
+                StoredEdits.keep(currentAccount, database, MessageObject.getDialogId(message), Collections.singletonList(message));
 
                 database.beginTransaction();
 
@@ -17593,6 +17597,10 @@ public class MessagesStorage extends BaseController {
                     Integer lastMessageId = null;
                     Long lastMessageGroupId = null;
 
+                    if (load_type != -2) {
+                        StoredEdits.keep(currentAccount, database, dialogId, messages.messages);
+                    }
+
                     state_messages_topics = database.executeFast("REPLACE INTO messages_topics VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
                     state_messages = database.executeFast("REPLACE INTO messages_v2 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)");
                     state_media = database.executeFast("REPLACE INTO media_v4 VALUES(?, ?, ?, ?, ?)");
@@ -17660,7 +17668,7 @@ public class MessagesStorage extends BaseController {
                                         message = oldMessage;
                                     } else {
                                         // --- AyuGram hook
-                                        if (message.from_id != null && AyuMessagesController.shouldSaveEdit(oldMessage, message, sameMedia)) {
+                                        if (AyuMessagesController.shouldSaveEdit(oldMessage, message, sameMedia)) {
                                             if (NaConfig.INSTANCE.getEnableSaveEditsHistory().Bool()) {
                                                 var prefs = new AyuSavePreferences(oldMessage, currentAccount);
                                                 prefs.setDialogId(dialogId);

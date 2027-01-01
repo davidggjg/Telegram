@@ -501,8 +501,13 @@ public class AyuMessagesController {
         }
     }
 
-    private static boolean isSameMedia(TLRPC.Message newMessage, boolean force, TLRPC.Message oldMessage) {
-        boolean sameMedia = oldMessage.media == newMessage.media ||
+    // a link preview that comes or goes is not an edit
+    private static boolean hasNoFile(TLRPC.MessageMedia media) {
+        return media == null || media instanceof TLRPC.TL_messageMediaEmpty || media instanceof TLRPC.TL_messageMediaWebPage;
+    }
+
+    public static boolean isSameMedia(TLRPC.Message newMessage, boolean force, TLRPC.Message oldMessage) {
+        boolean sameMedia = oldMessage.media == newMessage.media || hasNoFile(oldMessage.media) && hasNoFile(newMessage.media) ||
                 (oldMessage.media != null && newMessage.media != null && oldMessage.media.getClass() == newMessage.media.getClass());
         if (oldMessage.media instanceof TLRPC.TL_messageMediaPhoto && newMessage.media instanceof TLRPC.TL_messageMediaPhoto && oldMessage.media.photo != null && newMessage.media.photo != null) {
             sameMedia = oldMessage.media.photo.id == newMessage.media.photo.id;
